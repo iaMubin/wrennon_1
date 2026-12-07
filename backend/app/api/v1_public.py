@@ -157,6 +157,13 @@ def add_message(
     add_audit(db, _actor(api_key), "api_internal_note" if payload.is_internal else "api_customer_message",
               conv.short_id or conv.id, details=f"key={api_key.name[:40]} len={len(content)}",
               ip=request.client.host if request.client else None)
+    db.flush()
+    if not payload.is_internal and conv.channel != "web":
+        from app.config import settings
+        if settings.channel_outbound_url and settings.channel_outbound_secret:
+            from app.services.background_jobs import enqueue
+            enqueue(db, "channel_agent_reply", {"message_id": new_msg.id},
+                    f"channel-agent-reply:{new_msg.id}", tenant_id=conv.tenant_id)
     db.commit()
     db.refresh(new_msg)
 

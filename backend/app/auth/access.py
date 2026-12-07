@@ -39,7 +39,10 @@ def _mentioned(agent: Agent):
 
 
 def scope_conversations(q: Query, agent: Agent) -> Query:
-    """Restrict a Conversation query to what *agent* may see."""
+    """Restrict a Conversation query to what *agent* may see, strictly scoped to agent's tenant."""
+    if getattr(agent, "tenant_id", None):
+        q = q.filter(Conversation.tenant_id == agent.tenant_id)
+
     if can_view_all(agent):
         return q
     return q.filter(
@@ -53,6 +56,9 @@ def scope_conversations(q: Query, agent: Agent) -> Query:
 
 
 def can_access_conversation(db: Session, agent: Agent, conversation: Conversation) -> bool:
+    if getattr(agent, "tenant_id", None) and getattr(conversation, "tenant_id", None):
+        if agent.tenant_id != conversation.tenant_id:
+            return False
     if can_view_all(agent):
         return True
     return (
@@ -73,6 +79,8 @@ def can_access_conversation(db: Session, agent: Agent, conversation: Conversatio
 
 def get_conversation_or_404(db: Session, agent: Agent, session_id: str, *, options=()) -> Conversation:
     q = db.query(Conversation).filter(Conversation.session_id == session_id)
+    if getattr(agent, "tenant_id", None):
+        q = q.filter(Conversation.tenant_id == agent.tenant_id)
     for o in options:
         q = q.options(o)
     conversation = q.first()

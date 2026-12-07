@@ -9,6 +9,7 @@ from __future__ import annotations
 import datetime
 import asyncio
 import json
+import re
 import time
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Cookie
@@ -16,11 +17,12 @@ from langchain_core.messages import AIMessage, HumanMessage
 from sqlalchemy.orm import Session
 
 from app.auth.security import decode_access_token, decode_session_claims
-from app.db.tenancy import current_tenant
+from app.db.tenancy import current_tenant, canonical_tenant_id, tenant_allowed_for_install
 from app.auth.access import can_access_conversation, can_view_all
 from app.auth.sessions import is_session_revoked
-from app.db.models import Conversation, Message, Agent, AuditLog
+from app.db.models import Agent, AgentMention, AuditLog, Conversation, Message, Tenant
 from app.db.session import SessionLocal
+from app.core.tracing import async_trace_span, span_id_var, start_websocket_trace, trace_id_var
 from app.graph.builder import build_graph
 from app.graph.state import initial_state
 from app.logger import logger
@@ -34,7 +36,9 @@ from app.security.sanitize import (
 )
 from app.services.llm import mask_pii, update_conversation_summary, transcribe_audio_if_present, describe_image_if_present
 from app.services.cache import get_cache, set_cache
+from app.services.metrics import record_ai_turn
 from app.services.public_identity import public_agent_name
+from app.services.turn_telemetry import TurnTelemetryCollector, active_turn_collector, persist_turn_trace_sync
 from app.api.agent import get_redis
 
 router = APIRouter()
@@ -120,7 +124,7 @@ def _get_or_create_conversation(db: Session, session_id: str, customer_email: st
     return conversation
 
 
-def _save_message(db: Session, conversation_id: str, sender: str, content: str, author_username: str = None) -> Message:
+def _save_message(db: Session, conversation_id: str, sender: str, content: str, author_username: str = None, *, commit: bool = True) -> Message:
     message = Message(
         conversation_id=conversation_id, 
         sender=sender, 
@@ -138,7 +142,8 @@ def _save_message(db: Session, conversation_id: str, sender: str, content: str, 
         # which already uses this exact pattern), just via the
         # non-deprecated API.
         conversation.updated_at = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
-    db.commit()
+    if commit:
+        db.commit()
     return message
 
 
@@ -159,18 +164,46 @@ def _sync_setup_conversation(session_id: str, customer_email: str | None = None)
 
 def _sync_phase1(session_id: str, customer_text: str) -> dict | None:
     with SessionLocal() as db:
-        conversation = db.query(Conversation).filter_by(session_id=session_id).first()
+        conversation = db.query(Conversation).execution_options(skip_tenant_filter=True).filter_by(session_id=session_id).first()
         if not conversation:
             return None
+        token = current_tenant.set(conversation.tenant_id)
+        db.info["tenant_id"] = conversation.tenant_id
+        try:
+            return _sync_phase1_inner(db, conversation, session_id, customer_text)
+        finally:
+            current_tenant.reset(token)
+
+
+def _sync_phase1_inner(db: Session, conversation: Conversation, session_id: str, customer_text: str) -> dict:
         msg = _save_message(db, conversation.id, sender="human", content=customer_text)
 
-        # Persist the first email the customer gives us. It was previously never
-        # written, so GDPR export/erasure (matched by email) found nothing.
+        # Persist the customer email if available
         if not conversation.customer_email:
-            from app.services.erasure import extract_email
-            found = extract_email(customer_text)
-            if found:
-                conversation.customer_email = found
+            cached_email = manager._customer_emails.get(session_id)
+            if cached_email:
+                conversation.customer_email = cached_email
+            else:
+                from app.services.erasure import extract_email
+                found = extract_email(customer_text)
+                if found:
+                    conversation.customer_email = found
+                else:
+                    order_match = re.search(r'(?:order\s*[#:]?\s*|#)(\d{4,})', customer_text, re.IGNORECASE)
+                    if order_match:
+                        try:
+                            from app.services.mock_apis import get_order_status
+                            ord_data = get_order_status(order_match.group(1))
+                            if ord_data and ord_data.get("email"):
+                                conversation.customer_email = ord_data["email"]
+                        except Exception as exc:
+                            logger.debug("Phase1 order email enrichment failed (%s)", type(exc).__name__)
+
+        try:
+            from app.services.automation_rules import run_automations
+            run_automations(db, conversation, "customer_message")
+        except Exception as exc:
+            logger.warning("Customer message automation failed (%s)", type(exc).__name__)
 
         reopened = False
         if conversation.resolved:
@@ -178,8 +211,36 @@ def _sync_phase1(session_id: str, customer_text: str) -> dict | None:
             conversation.resolved_at = None
             conversation.reopen_count += 1
             conversation.turn_count = 0
+            conversation.sla_breached_at = None
             reopened = True
-            
+
+        webhook_delivery_ids: list[str] = []
+        try:
+            from app.services.routing import apply_sla_deadline
+            from app.services.webhooks import emit_webhook_event
+            from app.services.workflow_engine import build_conversation_context, evaluate_workflows
+
+            apply_sla_deadline(db, conversation)
+            tid = canonical_tenant_id(conversation.tenant_id)
+            ctx = build_conversation_context(conversation, message_text=customer_text)
+            evaluate_workflows(db, tid, "message.inbound", ctx, conversation=conversation)
+            webhook_delivery_ids.extend(
+                emit_webhook_event(
+                    db,
+                    tid,
+                    "message.inbound",
+                    {
+                        "conversation_id": conversation.id,
+                        "session_id": conversation.session_id,
+                        "short_id": conversation.short_id,
+                        "channel": getattr(conversation, "channel", "web") or "web",
+                        "message_id": msg.id,
+                    },
+                )
+            )
+        except Exception as exc:
+            logger.debug("Phase1 workflow/webhook evaluation skipped (%s)", type(exc).__name__)
+
         db.commit()
 
         messages_data = []
@@ -221,6 +282,8 @@ def _sync_phase1(session_id: str, customer_text: str) -> dict | None:
             "messages": messages_data,
             "message_id": msg.id,
             "include_suggestion": include_suggestion,
+            "tenant_id": canonical_tenant_id(conversation.tenant_id),
+            "webhook_delivery_ids": webhook_delivery_ids,
         }
 
 
@@ -262,6 +325,19 @@ def _sync_fetch_conversation_snapshot(session_id: str) -> dict | None:
             if default_agent and default_agent.suggestions_enabled is not None:
                 include_suggestion = bool(default_agent.suggestions_enabled)
 
+        tenant_obj = (
+            db.query(Tenant)
+            .execution_options(skip_tenant_filter=True)
+            .filter(Tenant.id == canonical_tenant_id(conversation.tenant_id))
+            .first()
+        )
+        ai_config = (
+            dict(tenant_obj.ai_config or {})
+            if tenant_obj and getattr(tenant_obj, "ai_config", None)
+            else {}
+        )
+        merchant_name = (tenant_obj.name if tenant_obj and tenant_obj.name else "Support")
+
         return {
             "handoff_active": conversation.handoff_active,
             "customer_email": conversation.customer_email,
@@ -272,6 +348,9 @@ def _sync_fetch_conversation_snapshot(session_id: str) -> dict | None:
             "turn_count": conversation.turn_count,
             "messages": messages_data,
             "include_suggestion": include_suggestion,
+            "channel": getattr(conversation, "channel", "web") or "web",
+            "merchant_name": merchant_name,
+            "ai_config": ai_config,
         }
 
 
@@ -284,11 +363,20 @@ def _sync_update_summary(session_id: str, new_summary: str):
 
 
 def _sync_phase3(session_id: str, reply_text: str, updated_state: dict | None, my_generation: int, turn_generation_ref: dict) -> dict | None:
-    just_resolved = False
     with SessionLocal() as db:
-        conversation = db.query(Conversation).filter_by(session_id=session_id).first()
+        conversation = db.query(Conversation).execution_options(skip_tenant_filter=True).filter_by(session_id=session_id).first()
         if not conversation:
             return None
+        token = current_tenant.set(conversation.tenant_id)
+        db.info["tenant_id"] = conversation.tenant_id
+        try:
+            return _sync_phase3_inner(db, conversation, session_id, reply_text, updated_state, my_generation, turn_generation_ref)
+        finally:
+            current_tenant.reset(token)
+
+
+def _sync_phase3_inner(db: Session, conversation: Conversation, session_id: str, reply_text: str, updated_state: dict | None, my_generation: int, turn_generation_ref: dict) -> dict | None:
+        just_resolved = False
 
         # Race-proof guard: don't write anything if a follow-up message has
         # already superseded this turn (see turn_generation's declaration
@@ -310,20 +398,85 @@ def _sync_phase3(session_id: str, reply_text: str, updated_state: dict | None, m
             conversation.intent_category = updated_state.get("intent_category")
             conversation.language = updated_state.get("language")
 
+        # Attach customer email from order context if missing
+        if not conversation.customer_email:
+            c_email = manager._customer_emails.get(session_id)
+            if c_email:
+                conversation.customer_email = c_email
+            elif conversation.last_order_id:
+                try:
+                    from app.services import store_service as svc
+                    st_ord = svc.get_order(db, str(conversation.last_order_id))
+                    if st_ord and st_ord.email:
+                        conversation.customer_email = st_ord.email
+                        manager._customer_emails[session_id] = st_ord.email
+                except Exception as exc:
+                    logger.debug("Phase3 last_order_id email lookup failed (%s)", type(exc).__name__)
+            if not conversation.customer_email and reply_text:
+                ord_m = re.search(r'(?:order\s*[#:]?\s*|#)(\d{4,})', reply_text, re.IGNORECASE)
+                if ord_m:
+                    try:
+                        from app.services import store_service as svc
+                        st_ord = svc.get_order(db, ord_m.group(1))
+                        if st_ord and st_ord.email:
+                            conversation.customer_email = st_ord.email
+                            manager._customer_emails[session_id] = st_ord.email
+                    except Exception as exc:
+                        logger.debug("Phase3 reply order email lookup failed (%s)", type(exc).__name__)
+
         msg = _save_message(db, conversation.id, sender="ai", content=reply_text)
         
         events = []
+        webhook_delivery_ids: list[str] = []
+        tid = canonical_tenant_id(conversation.tenant_id)
+        try:
+            from app.services.routing import apply_sla_deadline
+            apply_sla_deadline(db, conversation)
+        except Exception as exc:
+            logger.debug("Phase3 SLA application skipped (%s)", type(exc).__name__)
 
-        if updated_state and updated_state.get("handoff_ticket_id"):
+        if updated_state and (
+            updated_state.get("handoff_requested")
+            or updated_state.get("conversation_mode") == "pending_human"
+            or updated_state.get("handoff_ticket_id")
+        ):
             conversation.handoff_active = True
-            conversation.handoff_ticket_id = updated_state["handoff_ticket_id"]
+            if updated_state.get("handoff_ticket_id"):
+                conversation.handoff_ticket_id = updated_state["handoff_ticket_id"]
             conversation.handled_by = None
+            try:
+                from app.services.automation_rules import run_automations
+                run_automations(db, conversation, "handoff_requested")
+            except Exception as exc:
+                logger.warning("Handoff automation failed (%s)", type(exc).__name__)
             
             if conversation.resolved:
                 conversation.resolved = False
                 conversation.resolved_at = None
                 conversation.reopen_count += 1
-                
+
+            try:
+                from app.services.webhooks import emit_webhook_event
+                from app.services.workflow_engine import build_conversation_context, evaluate_workflows
+                ctx = build_conversation_context(conversation, extra={"handoff_ticket_id": conversation.handoff_ticket_id})
+                evaluate_workflows(db, tid, "conversation.handoff", ctx, conversation=conversation)
+                webhook_delivery_ids.extend(
+                    emit_webhook_event(
+                        db,
+                        tid,
+                        "conversation.handoff",
+                        {
+                            "conversation_id": conversation.id,
+                            "session_id": session_id,
+                            "short_id": conversation.short_id,
+                            "ticket_id": conversation.handoff_ticket_id,
+                            "channel": getattr(conversation, "channel", "web") or "web",
+                        },
+                    )
+                )
+            except Exception as exc:
+                logger.debug("Phase3 handoff workflows skipped (%s)", type(exc).__name__)
+
             db.commit()
 
 
@@ -343,6 +496,39 @@ def _sync_phase3(session_id: str, reply_text: str, updated_state: dict | None, m
             conversation.handoff_active = False
             conversation.handled_by = None
             just_resolved = True
+
+            try:
+                from app.services.automation_rules import run_automations
+                run_automations(db, conversation, "conversation_resolved")
+            except Exception as exc:
+                logger.warning("Resolution automation failed (%s)", type(exc).__name__)
+
+            try:
+                from app.services.webhooks import emit_webhook_event
+                from app.services.workflow_engine import build_conversation_context, evaluate_workflows
+                ctx = build_conversation_context(conversation)
+                evaluate_workflows(db, tid, "conversation.resolved", ctx, conversation=conversation)
+                webhook_delivery_ids.extend(
+                    emit_webhook_event(
+                        db,
+                        tid,
+                        "conversation.resolved",
+                        {
+                            "conversation_id": conversation.id,
+                            "session_id": session_id,
+                            "short_id": conversation.short_id,
+                            "channel": getattr(conversation, "channel", "web") or "web",
+                        },
+                    )
+                )
+            except Exception as exc:
+                logger.debug("Phase3 resolved workflows skipped (%s)", type(exc).__name__)
+
+            from app.services.background_jobs import enqueue
+            enqueue(
+                db, "qa_resolved_conversation", {"conversation_id": conversation.id},
+                f"qa-resolved:{conversation.id}", tenant_id=conversation.tenant_id,
+            )
             
             audit = AuditLog(
                 actor_username="AI Agent",
@@ -363,51 +549,95 @@ def _sync_phase3(session_id: str, reply_text: str, updated_state: dict | None, m
             "events": events,
             "message_id": msg.id,
             "just_resolved": just_resolved,
-            "conversation_id": conversation.id
+            "conversation_id": conversation.id,
+            "handoff_active": conversation.handoff_active,
+            "tenant_id": tid,
+            "channel": getattr(conversation, "channel", "web") or "web",
+            "webhook_delivery_ids": webhook_delivery_ids,
         }
 
 
 def _sync_validate_agent(username: str, token_version: int | None) -> dict | None:
     with SessionLocal() as db:
-        agent = db.query(Agent).filter_by(username=username).first()
+        agent = db.query(Agent).execution_options(skip_tenant_filter=True).filter_by(username=username).first()
         if not agent:
+            return None
+        if not tenant_allowed_for_install(agent.tenant_id):
             return None
         
         if token_version != agent.token_version:
             return None
             
-        return {"full_name": agent.full_name, "role": agent.role, "view_all": can_view_all(agent), "tenant_id": agent.tenant_id}
+        return {"full_name": agent.full_name, "role": agent.role, "view_all": can_view_all(agent), "tenant_id": canonical_tenant_id(agent.tenant_id)}
 
 
 def _sync_agent_can_access(username: str, session_id: str) -> bool:
     with SessionLocal() as db:
-        agent = db.query(Agent).filter_by(username=username).first()
-        conv = db.query(Conversation).filter_by(session_id=session_id).first()
+        agent = db.query(Agent).execution_options(skip_tenant_filter=True).filter_by(username=username).first()
+        conv = db.query(Conversation).execution_options(skip_tenant_filter=True).filter_by(session_id=session_id).first()
         return bool(agent and conv and can_access_conversation(db, agent, conv))
 
 
 def _sync_agent_reply(session_id: str, username: str, reply_text: str, is_internal: bool = False) -> dict | None:
     with SessionLocal() as db:
-        conversation = db.query(Conversation).filter_by(session_id=session_id).first()
+        conversation = db.query(Conversation).execution_options(skip_tenant_filter=True).filter_by(session_id=session_id).first()
         if conversation is None:
             return None
+        token = current_tenant.set(conversation.tenant_id)
+        db.info["tenant_id"] = conversation.tenant_id
+        try:
+            msg_sender = "agent_internal" if is_internal else "agent"
+            msg = _save_message(db, conversation.id, sender=msg_sender, content=reply_text, author_username=username, commit=False)
 
-        msg_sender = "agent_internal" if is_internal else "agent"
-        msg = _save_message(db, conversation.id, sender=msg_sender, content=reply_text, author_username=username)
+            if not is_internal and not conversation.handoff_active:
+                conversation.handoff_active = True
 
-        if not is_internal and not conversation.handoff_active:
-            conversation.handoff_active = True
-            
-        if not is_internal or conversation.handled_by is None:
-            conversation.handled_by = username
-            
-        db.commit()
-        
-        return {
-            "handoff_active": conversation.handoff_active,
-            "resolved": conversation.resolved,
-            "message_id": msg.id
-        }
+            if not is_internal or conversation.handled_by is None:
+                conversation.handled_by = username
+
+            db.flush()  # allocate the message ID before using it as the outbox idempotency key
+            mentioned_usernames: list[str] = []
+            if is_internal:
+                candidates = list(dict.fromkeys(re.findall(r"@([A-Za-z0-9_.-]{2,64})", reply_text or "")))
+                if candidates:
+                    lower_map = {c.lower(): c for c in candidates}
+                    agents = (
+                        db.query(Agent)
+                        .filter(Agent.tenant_id == conversation.tenant_id)
+                        .all()
+                    )
+                    for ag in agents:
+                        if ag.username.lower() in lower_map and ag.username != username:
+                            mentioned_usernames.append(ag.username)
+                            db.add(
+                                AgentMention(
+                                    tenant_id=conversation.tenant_id,
+                                    mentioned_username=ag.username,
+                                    author_username=username,
+                                    conversation_session_id=session_id,
+                                    message_id=msg.id,
+                                    snippet=reply_text[:400],
+                                    is_read=False,
+                                )
+                            )
+            if not is_internal and conversation.channel != "web":
+                from app.config import settings
+                if settings.channel_outbound_url and settings.channel_outbound_secret:
+                    from app.services.background_jobs import enqueue
+                    enqueue(
+                        db, "channel_agent_reply", {"message_id": msg.id},
+                        f"channel-agent-reply:{msg.id}", tenant_id=conversation.tenant_id,
+                    )
+            db.commit()
+
+            return {
+                "handoff_active": conversation.handoff_active,
+                "resolved": conversation.resolved,
+                "message_id": msg.id,
+                "mentions": mentioned_usernames,
+            }
+        finally:
+            current_tenant.reset(token)
 
 # --- END SYNC WRAPPERS ---
 
@@ -428,6 +658,14 @@ TYPING_ACTIVE_SAFETY_CAP_SECONDS = 20.0
 # the AI to wait forever. It should essentially never be hit in normal use,
 # since widget.js reliably fires stopped_typing 1.5s after the last
 # keystroke as long as the tab is alive.
+
+
+def _sync_update_customer_email(session_id: str, email: str) -> None:
+    with SessionLocal() as db:
+        conv = db.query(Conversation).execution_options(skip_tenant_filter=True).filter_by(session_id=session_id).first()
+        if conv and not conv.customer_email:
+            conv.customer_email = email
+            db.commit()
 
 
 @router.websocket("/ws/customer/{session_id}")
@@ -456,6 +694,9 @@ async def customer_websocket(websocket: WebSocket, session_id: str, token: str |
         logger.warning(f"Customer {session_id} rejected: invalid token")
         await websocket.close(code=4401)
         return
+    if not tenant_allowed_for_install(claims["tenant_id"]):
+        await websocket.close(code=4403)
+        return
     tenant_id = claims["tenant_id"]
     # Everything this connection does (DB sessions, tools, KB, cache, analytics,
     # background tasks) inherits this tenant through the context variable.
@@ -464,14 +705,20 @@ async def customer_websocket(websocket: WebSocket, session_id: str, token: str |
     # A session id already owned by ANOTHER tenant can never be adopted.
     owner_tenant = await asyncio.to_thread(_sync_conversation_tenant, session_id)
     if owner_tenant is not None and owner_tenant != tenant_id:
-        logger.error(f"Cross-tenant WS attempt: session {session_id} belongs to {owner_tenant}, token is for {tenant_id}")
-        await websocket.close(code=4403)
-        return
+        if {owner_tenant, tenant_id} <= {"default", "wrennon"}:
+            tenant_id = owner_tenant
+            current_tenant.set(tenant_id)
+        else:
+            logger.error(f"Cross-tenant WS attempt: session {session_id} belongs to {owner_tenant}, token is for {tenant_id}")
+            await websocket.close(code=4403)
+            return
 
     if await asyncio.to_thread(_sync_session_revoked, session_id):
         logger.warning(f"Customer {session_id} rejected: session revoked")
         await websocket.close(code=4401)
         return
+
+    _ws_tid, _ws_sid, _tok_ws_t, _tok_ws_s = start_websocket_trace(websocket)
 
     from app.services.customer_auth import session_customer_email
     _ws_customer_email = session_customer_email(token)  # verified email of a signed-in customer, else None
@@ -574,15 +821,29 @@ async def customer_websocket(websocket: WebSocket, session_id: str, token: str |
         logger.info(f"[TIMING] Phase 1 (DB Pre-processing) took {time.time() - phase1_start:.3f}s")
 
         _t0 = time.time()
+        tid = canonical_tenant_id(current_tenant.get())
+        manager.clear_seen(session_id)
+        asyncio.create_task(manager.broadcast_to_agents({
+            "type": "seen_update",
+            "session_id": session_id,
+            "tenant_id": tid,
+            "seen_by": None,
+        }))
         asyncio.create_task(manager.broadcast_to_agents({
             "type": "new_message",
             "session_id": session_id,
+            "tenant_id": tid,
             "sender": "human",
             "content": customer_text,
             "is_resolved": phase1_data["resolved"],
             "message_id": phase1_data["message_id"]
         }))
         logger.info(f"[TIMING] broadcast_to_agents (human msg) dispatched in {time.time() - _t0:.3f}s")
+
+        if phase1_data.get("webhook_delivery_ids"):
+            from app.services.webhooks import deliver_webhook_delivery
+            for did in phase1_data["webhook_delivery_ids"]:
+                asyncio.create_task(deliver_webhook_delivery(did, phase1_data.get("tenant_id") or tid))
 
         if phase1_data["reopened"]:
             _t0 = time.time()
@@ -626,7 +887,9 @@ async def customer_websocket(websocket: WebSocket, session_id: str, token: str |
         object didn't exist yet."""
         msg_start_time = time.time()
 
+        p1_t0 = time.perf_counter()
         phase1_data = await _get_fresh_phase1_data()
+        p1_ms = (time.perf_counter() - p1_t0) * 1000.0
         if phase1_data is None:
             return
         if phase1_data.get("handoff_active"):
@@ -640,6 +903,28 @@ async def customer_websocket(websocket: WebSocket, session_id: str, token: str |
                 pass
             return
 
+        turn_tid = canonical_tenant_id(current_tenant.get())
+        turn_channel = phase1_data.get("channel") or "web"
+        collector = TurnTelemetryCollector(
+            tenant_id=turn_tid,
+            session_id=session_id,
+            channel=turn_channel,
+            actor_type="ai_turn",
+            phase1_db_ms=p1_ms,
+        )
+        tok_collector = active_turn_collector.set(collector)
+        try:
+            async with async_trace_span("ws.ai_turn", session_id=session_id, generation=my_generation, tenant_id=turn_tid):
+                await _execute_ai_turn_body(my_generation, msg_start_time, phase1_data, collector)
+        finally:
+            active_turn_collector.reset(tok_collector)
+
+    async def _execute_ai_turn_body(
+        my_generation: int,
+        msg_start_time: float,
+        phase1_data: dict,
+        collector: TurnTelemetryCollector,
+    ):
         customer_text = phase1_data["messages"][-1]["content"] if phase1_data["messages"] else ""
 
         state = initial_state(
@@ -647,9 +932,13 @@ async def customer_websocket(websocket: WebSocket, session_id: str, token: str |
             include_suggestion=phase1_data.get("include_suggestion", True),
             session_id=session_id,
             client_ip=websocket.client.host if websocket.client else "unknown",
-            tenant_id=current_tenant.get() or "default",
+            tenant_id=collector.tenant_id,
         )
         state["session_id"] = session_id  # chat session (lets tools act on the right page)
+        state["turn_id"] = str(my_generation)
+        state["merchant_name"] = phase1_data.get("merchant_name") or "Support"
+        if phase1_data.get("ai_config"):
+            state["ai_config"] = phase1_data["ai_config"]
         try:
             from app.services.store_context import page_context_for
             state["page_context"] = await asyncio.to_thread(page_context_for, session_id)
@@ -690,16 +979,38 @@ async def customer_websocket(websocket: WebSocket, session_id: str, token: str |
             cached_reply = await get_cache(customer_text)
             if cached_reply:
                 reply_text = cached_reply
+                collector.cache_hit = True
+                collector.model = "semantic_cache"
+                collector.provider = "semantic_cache"
                 logger.info(f"Semantic Cache HIT for '{mask_pii(customer_text)}'")
 
         # Phase 2: AI Processing (LangGraph)
         phase2_start = time.time()
+        turn_outcome_override: str | None = None
         if not reply_text:
-            updated_state = await _graph.ainvoke(state)
-            reply_text = updated_state["messages"][-1].content
+            turn_timeout = max(5.0, float(settings.graph_turn_timeout_seconds or 40.0))
+            try:
+                updated_state = await asyncio.wait_for(_graph.ainvoke(state), timeout=turn_timeout)
+                reply_text = updated_state["messages"][-1].content
+            except asyncio.TimeoutError:
+                turn_outcome_override = "timeout"
+                logger.warning("Customer turn timed out after %.1fs for session %s; escalating to human handoff.", turn_timeout, session_id)
+                updated_state = {
+                    "handoff_requested": True,
+                    "conversation_mode": "pending_human",
+                    "handoff_reason": "AI response timeout",
+                    "handoff_summary": (
+                        f"• **Issue**: {mask_pii(customer_text)[:220]}\n"
+                        "• **Status**: AI response timed out — automatically handed off to a human support agent."
+                    ),
+                }
+                reply_text = (
+                    "I'm connecting you with a human support teammate right now so they can help with this directly. "
+                    "Your message is already shared, and someone will be with you shortly."
+                )
 
             # Store RAG/Generic questions in cache
-            if updated_state.get("tool_call_history"):
+            if updated_state and updated_state.get("tool_call_history"):
                 tool_names = [entry.split(":", 1)[0] for entry in updated_state["tool_call_history"]]
                 if tool_names == ["search_knowledge_base"]:
                     await set_cache(customer_text, reply_text, ttl=3600)
@@ -737,6 +1048,7 @@ async def customer_websocket(websocket: WebSocket, session_id: str, token: str |
         # doing the belt-and-suspenders connection check and the DB call
         # at all when we already know we've been superseded.
         if my_generation != turn_generation["value"]:
+            collector.outcome = "superseded"
             logger.info(f"Dropping AI turn for {session_id}: superseded by a merged follow-up.")
             return
 
@@ -748,22 +1060,31 @@ async def customer_websocket(websocket: WebSocket, session_id: str, token: str |
         # second/duplicate reply for a conversation another connection is
         # now actively handling.
         if manager.get_customer_websocket(session_id) is not websocket:
+            collector.outcome = "superseded"
             logger.warning(f"Dropping AI turn for {session_id}: superseded by a newer connection.")
             return
 
         # Phase 3: Post-processing & DB Save
         phase3_start = time.time()
+        p3_t0 = time.perf_counter()
         phase3_data = await asyncio.to_thread(
             _sync_phase3, session_id, reply_text, updated_state, my_generation, turn_generation
         )
+        collector.phase3_db_ms = (time.perf_counter() - p3_t0) * 1000.0
         if not phase3_data:
             return
+
+        if phase3_data.get("webhook_delivery_ids"):
+            from app.services.webhooks import deliver_webhook_delivery
+            for did in phase3_data["webhook_delivery_ids"]:
+                asyncio.create_task(deliver_webhook_delivery(did, phase3_data.get("tenant_id") or collector.tenant_id))
 
         # Broadcast AI messages to agent dashboard
         _t0 = time.time()
         await manager.broadcast_to_agents({
             "type": "new_message",
             "session_id": session_id,
+            "tenant_id": canonical_tenant_id(current_tenant.get()),
             "sender": "ai",
             "content": reply_text,
             "is_resolved": phase3_data["resolved"],
@@ -800,6 +1121,16 @@ async def customer_websocket(websocket: WebSocket, session_id: str, token: str |
             await websocket.send_json({"type": "resolved"})
 
         total_time = time.time() - msg_start_time
+        outcome = turn_outcome_override or ("handoff" if phase3_data.get("handoff_active") else ("resolved" if is_resolved else "ok"))
+        record_ai_turn(outcome, total_time)
+        asyncio.create_task(
+            asyncio.to_thread(
+                persist_turn_trace_sync,
+                collector,
+                total_ms=total_time * 1000.0,
+                outcome=outcome,
+            )
+        )
         logger.info(f"[TIMING] Total Message Turnaround Time: {total_time:.3f}s")
 
     async def _run_ai_turn_safe(my_generation: int):
@@ -811,8 +1142,42 @@ async def customer_websocket(websocket: WebSocket, session_id: str, token: str |
         except Exception as e:
             logger.error(f"Error processing AI turn for {session_id}: {e}", exc_info=True)
             try:
-                await manager.send_to_customer(session_id, {"type": "new_message", "sender": "bot", "reply": "Sorry, I'm having trouble answering right now. Please try again in a moment, or ask for a team member and I'll bring one in."})
-                await manager.broadcast_to_agents({"type": "new_message", "session_id": session_id, "sender": "agent_internal", "content": "The AI assistant failed on a turn (see the server log). The customer was told to retry.", "is_resolved": False, "message_id": None})
+                def _activate_error_handoff_sync() -> tuple[str, str]:
+                    with SessionLocal() as db:
+                        conv = db.query(Conversation).execution_options(skip_tenant_filter=True).filter_by(session_id=session_id).first()
+                        if not conv:
+                            return "default", ""
+                        token = current_tenant.set(conv.tenant_id)
+                        db.info["tenant_id"] = conv.tenant_id
+                        try:
+                            conv.handoff_active = True
+                            conv.handled_by = None
+                            conv.resolved = False
+                            conv.resolved_at = None
+                            summary = "• **Status**: Automated AI encountered an unexpected error — escalated to human support."
+                            _save_message(db, conv.id, sender="system", content=f"📋 {summary}")
+                            db.commit()
+                            return conv.tenant_id, summary
+                        finally:
+                            current_tenant.reset(token)
+
+                tid, err_summary = await asyncio.to_thread(_activate_error_handoff_sync)
+                await manager.send_to_customer(
+                    session_id,
+                    {
+                        "type": "handoff",
+                        "status": "pending_human",
+                        "message": "Connecting you with a human support teammate right now — someone will be with you shortly.",
+                    },
+                )
+                await manager.broadcast_to_agents({
+                    "type": "handoff",
+                    "session_id": session_id,
+                    "tenant_id": tid,
+                    "ticket_id": None,
+                    "summary": err_summary,
+                    "is_resolved": False,
+                })
             except Exception:  # nosec B110
                 pass
 
@@ -942,6 +1307,7 @@ async def customer_websocket(websocket: WebSocket, session_id: str, token: str |
                 if c_email and isinstance(c_email, str) and "@" in c_email:
                     _ws_customer_email = c_email.strip().lower()
                     manager._customer_emails[session_id] = _ws_customer_email
+                    await asyncio.to_thread(_sync_update_customer_email, session_id, _ws_customer_email)
                     asyncio.create_task(manager.broadcast_to_agents({
                         "type": "customer_presence",
                         "session_id": session_id,
@@ -1109,6 +1475,8 @@ async def customer_websocket(websocket: WebSocket, session_id: str, token: str |
         debounce_worker_task.cancel()
         if current_turn_task is not None and not current_turn_task.done():
             current_turn_task.cancel()
+        span_id_var.reset(_tok_ws_s)
+        trace_id_var.reset(_tok_ws_t)
 
 
 # Kept as an alias: the sanitizer lives in app.security.sanitize (a strict superset of the
@@ -1197,7 +1565,7 @@ async def agent_websocket(websocket: WebSocket, access_token: str | None = Cooki
                 continue
             session_id = data.get("session_id")
             # Every conversation-scoped action below requires access to it.
-            if isinstance(session_id, str) and data.get("type") != "leave_conversation":
+            if isinstance(session_id, str) and data.get("type") not in ("leave_conversation", "view_conversation"):
                 if not await asyncio.to_thread(_sync_agent_can_access, username, session_id):
                     logger.warning(f"Agent {username} denied WS access to conversation {session_id}")
                     continue
@@ -1235,6 +1603,14 @@ async def agent_websocket(websocket: WebSocket, access_token: str | None = Cooki
                     "is_resolved": reply_data["resolved"],
                 })
 
+            if not is_internal:
+                manager.clear_seen(session_id)
+                asyncio.create_task(manager.broadcast_to_agents({
+                    "type": "seen_update",
+                    "session_id": session_id,
+                    "seen_by": None,
+                }))
+
             # SECURITY: Defense-in-depth — check both the is_internal flag
             # AND the actual stored sender. Even if is_internal is somehow
             # wrong, the sender check prevents internal notes from leaking.
@@ -1260,6 +1636,14 @@ async def agent_websocket(websocket: WebSocket, access_token: str | None = Cooki
                 "author_username": username,
                 "author_role": agent_data["role"]
             })
+            if reply_data.get("mentions"):
+                await manager.broadcast_to_agents({
+                    "type": "agent_mention",
+                    "session_id": session_id,
+                    "mentioned_usernames": reply_data["mentions"],
+                    "author_username": username,
+                    "message_id": reply_data["message_id"],
+                })
 
     except WebSocketDisconnect:
         manager.disconnect_agent(websocket)

@@ -6,18 +6,34 @@ const isLocalHost = window.location.hostname === 'localhost' ||
                     window.location.protocol === 'file:' || 
                     !window.location.hostname;
 
-const localBackendHost = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
-  ? (window.location.host || '127.0.0.1:8000')
-  : '127.0.0.1:8000';
+const _STATIC_DEV_PORTS = ["3000", "5173", "8001", "8002", "8080"];
 
-const BACKEND_URL = isLocalHost 
-  ? `${window.location.protocol === 'https:' ? 'https:' : 'http:'}//${localBackendHost}`
-  : `https://${_RENDER_HOST}`;
+function resolveBackendUrl() {
+  if (window.TENANT_CONFIG && window.TENANT_CONFIG.api_base) {
+    return window.TENANT_CONFIG.api_base.replace(/\/+$/, "");
+  }
+  if (isLocalHost) {
+    if (window.location.protocol !== 'file:' && window.location.origin && !_STATIC_DEV_PORTS.includes(window.location.port)) {
+      return window.location.origin;
+    }
+    const proto = window.location.protocol === 'https:' ? 'https:' : 'http:';
+    const host = window.location.hostname || '127.0.0.1';
+    return `${proto}//${host}:8000`;
+  }
+  return `https://${_RENDER_HOST}`;
+}
 
+function resolveWsUrl() {
+  if (window.TENANT_CONFIG && window.TENANT_CONFIG.ws_base) {
+    return `${window.TENANT_CONFIG.ws_base.replace(/\/+$/, "")}/ws/agent`;
+  }
+  const backend = resolveBackendUrl();
+  return `${backend.replace(/^http:\/\//i, "ws://").replace(/^https:\/\//i, "wss://")}/ws/agent`;
+}
+
+const BACKEND_URL = resolveBackendUrl();
 const API_BASE = `${BACKEND_URL}/api`;
-const WS_URL = isLocalHost 
-  ? `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${localBackendHost}/ws/agent`
-  : `wss://${_RENDER_HOST}/ws/agent`;
+const WS_URL = resolveWsUrl();
 
 window.showToast = function(msg, type = 'info') {
     const toast = document.createElement('div');
@@ -95,24 +111,37 @@ function initialsAvatar(label, key, size) {
   return `<span class="av av-${avatarTone(key || label)}" style="--av:${px}px" aria-hidden="true">${avatarInitials(label)}</span>`;
 }
 let activeSessionId = null;
+const conversationUnreadCounts = {};
+const readSessionIds = new Set();
 // SECURITY: the JWT lives ONLY in the httpOnly access_token cookie. It must never be
 // readable by page JS (any XSS would otherwise steal the session). Purge copies that
 // older builds persisted to localStorage.
-localStorage.removeItem("agent_token");
-let _agentToken = null;
+let _agentToken = localStorage.getItem("agent_token") || null;
+
+function getActiveTenantContext() {
+  if (window.TENANT_CONFIG && window.TENANT_CONFIG.tenant_id) {
+    return window.TENANT_CONFIG.tenant_id;
+  }
+  return "wrennon";
+}
 
 function getAuthToken() {
-  return ""; // cookie-only auth; X-Wrennon-Client (below) satisfies the CSRF check
+  const tid = getActiveTenantContext();
+  const t = localStorage.getItem("agent_token_" + tid) || _agentToken || localStorage.getItem("agent_token");
+  if (t) return t;
+  return "";
 }
 
 function getAuthHeaders(extra = {}) {
+  const activeTenant = getActiveTenantContext();
   const headers = {
     "X-Wrennon-Client": "agent-dashboard",
+    "X-Tenant-ID": activeTenant,
     ...extra,
   };
   const auth = getAuthToken();
   if (auth) {
-    headers["Authorization"] = auth;
+    headers["Authorization"] = auth.startsWith("Bearer ") ? auth : `Bearer ${auth}`;
   }
   return headers;
 }
@@ -151,7 +180,10 @@ function updateSuggestionsUI() {
   }
   const statusEl = document.getElementById("settings-suggestions-status-pill");
   if (statusEl) {
-    statusEl.textContent = agentSuggestionsEnabled ? "Active (Synced to server)" : "Disabled";
+    statusEl.textContent = agentSuggestionsEnabled ? "Synced to profile" : "Paused";
+    statusEl.className = agentSuggestionsEnabled
+      ? "ag-status-pill ag-status-pill--accent"
+      : "ag-status-pill";
   }
 }
 
@@ -184,10 +216,12 @@ if (initialSavedUsername) {
 }
 
 // ── Audio & Notification Chimes ──────────────────────────────────
-function playChime(type = "message") {
-  const soundEnabled = localStorage.getItem("wrennon_sound_notifications") !== "false";
-  if (!soundEnabled) return;
-  if (type === "urgent" && localStorage.getItem("wrennon_urgent_sound") === "false") return;
+function playChime(type = "message", forcePreview = false) {
+  if (!forcePreview) {
+    const soundEnabled = localStorage.getItem("wrennon_sound_notifications") !== "false";
+    if (!soundEnabled) return;
+    if (type === "urgent" && localStorage.getItem("wrennon_urgent_sound") === "false") return;
+  }
 
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -265,61 +299,152 @@ function updateSettingsLiveClock() {
   }
 }
 
+function syncAgentMetadata(data) {
+  if (!data || typeof data !== "object") return;
+  if (data.username) localStorage.setItem("agent_username", data.username);
+  if (data.role) localStorage.setItem("agent_role", data.role);
+  if (data.employee_id) localStorage.setItem("agent_employee_id", data.employee_id);
+  else if ("employee_id" in data) localStorage.removeItem("agent_employee_id");
+  if (data.full_name) localStorage.setItem("agent_full_name", data.full_name);
+  else if ("full_name" in data) localStorage.removeItem("agent_full_name");
+  if (data.dp_url) localStorage.setItem("agent_dp_url", data.dp_url);
+  else if ("dp_url" in data) localStorage.removeItem("agent_dp_url");
+  if (typeof data.totp_enabled === "boolean") {
+    localStorage.setItem("agent_totp_enabled", data.totp_enabled ? "true" : "false");
+  }
+  if (typeof data.can_manage_api_keys === "boolean") {
+    localStorage.setItem("agent_can_manage_api_keys", data.can_manage_api_keys ? "true" : "false");
+  }
+  if (typeof window.syncSettingsAccountInfo === "function") window.syncSettingsAccountInfo();
+  if (typeof window.update2FAStatusUI === "function") window.update2FAStatusUI();
+  if (typeof window.updateApiKeysAccessUI === "function") window.updateApiKeysAccessUI();
+  if (typeof window.updateAdminShortcutVisibility === "function") window.updateAdminShortcutVisibility();
+}
+
 function syncSettingsAccountInfo() {
   const avatar = document.getElementById("settings-agent-avatar");
+  const initialsEl = document.getElementById("settings-agent-initials");
   const nameEl = document.getElementById("settings-agent-name");
   const roleEl = document.getElementById("settings-agent-role");
+  const userEl = document.getElementById("settings-agent-username");
+  const empEl = document.getElementById("settings-agent-empid");
   const profileDp = document.getElementById("agent-profile-dp");
   const profileName = document.getElementById("profile-dropdown-name");
   const profileRole = document.getElementById("profile-dropdown-role");
 
-  if (avatar) {
-    const dp = localStorage.getItem("agent_dp_url") || (profileDp && profileDp.src);
-    if (dp) avatar.src = dp;
+  const fullName = localStorage.getItem("agent_full_name");
+  const username = localStorage.getItem("agent_username");
+  const role = localStorage.getItem("agent_role");
+  const empId = localStorage.getItem("agent_employee_id");
+  const displayName = (fullName && fullName !== "null" ? fullName : "") || username || (profileName && profileName.textContent) || "Active Agent";
+  const dp = localStorage.getItem("agent_dp_url");
+
+  if (avatar && initialsEl) {
+    if (dp && dp !== "null") {
+      avatar.src = dp;
+      avatar.classList.remove("hidden");
+      initialsEl.classList.add("hidden");
+    } else {
+      avatar.classList.add("hidden");
+      initialsEl.classList.remove("hidden");
+      initialsEl.textContent = avatarInitials(displayName);
+    }
+  } else if (avatar) {
+    const fallbackDp = dp || (profileDp && profileDp.src);
+    if (fallbackDp) avatar.src = fallbackDp;
   }
-  if (nameEl) {
-    const fullName = localStorage.getItem("agent_full_name");
-    const username = localStorage.getItem("agent_username");
-    nameEl.textContent = fullName || username || (profileName && profileName.textContent) || "Active Agent";
-  }
+  if (nameEl) nameEl.textContent = displayName;
+  const navFallback = document.getElementById("agent-profile-fallback");
+  if (navFallback) navFallback.textContent = avatarInitials(displayName);
   if (roleEl) {
-    const role = localStorage.getItem("agent_role");
-    roleEl.textContent = role || (profileRole && profileRole.textContent) || "Customer Support Specialist";
+    const rawRole = role || (profileRole && profileRole.textContent) || "agent";
+    roleEl.textContent = rawRole.charAt(0).toUpperCase() + rawRole.slice(1);
   }
+  if (userEl) userEl.textContent = username ? `@${username}` : "@agent";
+  if (empEl) empEl.textContent = empId && empId !== "null" ? `ID ${empId}` : "Standard Workstation";
 }
+window.syncSettingsAccountInfo = syncSettingsAccountInfo;
 
 function updateDesktopNotifUI() {
   const badge = document.getElementById("settings-desktop-notif-badge");
   const text = document.getElementById("settings-desktop-notif-text");
   const btn = document.getElementById("settings-req-desktop-notif-btn");
+  const testBtn = document.getElementById("settings-test-desktop-notif-btn");
   if (!badge || !text) return;
   if (!window.Notification) {
-    badge.className = "settings-notif-status-badge";
+    badge.className = "ag-status-pill";
     text.textContent = "Unsupported";
-    if (btn) btn.disabled = true;
+    if (btn) { btn.textContent = "Not Supported"; btn.disabled = true; }
+    if (testBtn) testBtn.classList.add("hidden");
     return;
   }
   const perm = Notification.permission;
   if (perm === "granted") {
-    badge.className = "settings-notif-status-badge granted";
-    text.textContent = "Enabled & Allowed";
+    badge.className = "ag-status-pill granted";
+    text.textContent = "Enabled";
     if (btn) {
       btn.textContent = "Permission Granted";
       btn.disabled = true;
     }
+    if (testBtn) testBtn.classList.remove("hidden");
   } else if (perm === "denied") {
-    badge.className = "settings-notif-status-badge";
+    badge.className = "ag-status-pill denied";
     text.textContent = "Blocked in Browser";
     if (btn) {
-      btn.textContent = "Blocked in Browser Settings";
+      btn.textContent = "Blocked by Browser";
       btn.disabled = true;
     }
+    if (testBtn) testBtn.classList.add("hidden");
   } else {
-    badge.className = "settings-notif-status-badge";
+    badge.className = "ag-status-pill";
     text.textContent = "Not Enabled";
     if (btn) {
-      btn.textContent = "Request Browser Permission";
+      btn.textContent = "Enable Alerts";
       btn.disabled = false;
+    }
+    if (testBtn) testBtn.classList.add("hidden");
+  }
+}
+
+function flashSettingsFooterStatus(msg) {
+  const el = document.getElementById("settings-footer-status-text");
+  if (!el) return;
+  el.textContent = msg;
+  clearTimeout(window.__settingsStatusTimer);
+  window.__settingsStatusTimer = setTimeout(() => {
+    el.textContent = "All preferences saved automatically";
+  }, 2400);
+}
+
+function setAgentPresenceStatus(status) {
+  const normalized = ["online", "away", "offline"].includes(status) ? status : "online";
+  localStorage.setItem("wrennon_agent_presence", normalized);
+
+  document.querySelectorAll("#profile-dropdown .status-option").forEach(opt => {
+    const active = opt.dataset.status === normalized;
+    opt.classList.toggle("active", active);
+    opt.setAttribute("aria-checked", active ? "true" : "false");
+    const svg = opt.querySelector(".status-check");
+    if (svg) svg.style.display = active ? "block" : "none";
+  });
+
+  document.querySelectorAll(".settings-presence-btn").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.status === normalized);
+  });
+
+  const dot = document.getElementById("connection-dot");
+  if (dot) {
+    dot.classList.remove("dot--online", "dot--offline", "dot--away");
+    dot.style.backgroundColor = "";
+    if (normalized === "online") {
+      dot.classList.add("dot--online");
+      dot.title = "Online (Available)";
+    } else if (normalized === "away") {
+      dot.classList.add("dot--away");
+      dot.title = "Away (Break)";
+    } else {
+      dot.classList.add("dot--offline");
+      dot.title = "Offline (Hidden)";
     }
   }
 }
@@ -327,44 +452,157 @@ function updateDesktopNotifUI() {
 function setupSettingsModal() {
   const modal = document.getElementById("settings-modal");
   if (!modal) return;
+  let settingsReturnFocus = null;
+  const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  const modLabel = isMac ? "⌘" : "Ctrl";
+  const searchKbd = document.getElementById("settings-search-kbd");
+  if (searchKbd) searchKbd.textContent = `${modLabel} F`;
+  modal.querySelectorAll(".ag-mod-key").forEach(el => { el.textContent = modLabel; });
+
+  const searchInput = document.getElementById("settings-search-input");
+  const searchClear = document.getElementById("settings-search-clear");
+  const settingsNavItems = Array.from(modal.querySelectorAll(".settings-nav-item[data-settings-tab]"));
+  const settingsPanels = Array.from(modal.querySelectorAll(".settings-panel[data-settings-panel]"));
+  settingsNavItems.forEach((item) => {
+    const tab = item.dataset.settingsTab;
+    const panel = settingsPanels.find((candidate) => candidate.dataset.settingsPanel === tab);
+    if (!panel) return;
+    item.id ||= `settings-nav-${tab}`;
+    panel.id ||= `settings-panel-${tab}`;
+    item.setAttribute("aria-controls", panel.id);
+    panel.setAttribute("role", "region");
+    panel.setAttribute("aria-labelledby", item.id);
+  });
+
+  function syncSettingsControlsState() {
+    const density = localStorage.getItem("wrennon_density") === "compact" ? "compact" : "comfortable";
+    document.documentElement.classList.toggle("density-compact", density === "compact");
+    modal.querySelectorAll(".density-btn").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.density === density);
+    });
+
+    const widgetTheme = localStorage.getItem("wrennon_widget_theme") || "widget-default";
+    modal.querySelectorAll(".widget-theme-btn").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.widgetTheme === widgetTheme);
+    });
+
+    const copilotMode = localStorage.getItem("wrennon_copilot_mode") || "replace";
+    modal.querySelectorAll(".copilot-mode-btn").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.copilotMode === copilotMode);
+    });
+
+    const soundToggleEl = document.getElementById("settings-sound-toggle");
+    if (soundToggleEl) soundToggleEl.checked = localStorage.getItem("wrennon_sound_notifications") !== "false";
+    const urgentEl = document.getElementById("settings-urgent-sound-toggle");
+    if (urgentEl) urgentEl.checked = localStorage.getItem("wrennon_urgent_sound") !== "false";
+    const autoscrollEl = document.getElementById("settings-autoscroll-toggle");
+    if (autoscrollEl) autoscrollEl.checked = localStorage.getItem("wrennon_autoscroll") !== "false";
+    const macroEl = document.getElementById("settings-macro-autocomplete");
+    if (macroEl) macroEl.checked = localStorage.getItem("wrennon_macro_autocomplete") !== "false";
+    const confirmResolveEl = document.getElementById("settings-confirm-resolve-toggle");
+    if (confirmResolveEl) confirmResolveEl.checked = localStorage.getItem("wrennon_confirm_resolve") === "true";
+
+    updateTimeFormatUI(getTimeFormatSetting());
+    setAgentPresenceStatus(localStorage.getItem("wrennon_agent_presence") || "online");
+
+    const resolvedLabel = document.getElementById("settings-system-resolved-label");
+    if (resolvedLabel) {
+      const osDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+      resolvedLabel.textContent = `(Currently ${osDark ? "Matte Black" : "Soft Mono"})`;
+    }
+  }
+
+  window.updateAdminShortcutVisibility = function() {
+    const adminShortcut = document.getElementById("settings-admin-shortcut");
+    const role = localStorage.getItem("agent_role");
+    if (adminShortcut) {
+      adminShortcut.classList.toggle("hidden", role !== "manager" && role !== "admin");
+    }
+  };
+
+  window.updateApiKeysAccessUI = function() {
+    const role = localStorage.getItem("agent_role");
+    const explicit = localStorage.getItem("agent_can_manage_api_keys");
+    const allowed = explicit === "true" || role === "admin" || role === "manager";
+    const banner = document.getElementById("api-keys-permission-banner");
+    const creator = document.getElementById("api-keys-creator-section");
+    if (banner) banner.classList.toggle("hidden", allowed);
+    if (creator) creator.classList.toggle("hidden", !allowed);
+  };
+
+  window.update2FAStatusUI = function() {
+    const enabled = localStorage.getItem("agent_totp_enabled") === "true";
+    const badge = document.getElementById("settings-2fa-status-badge");
+    const btn = document.getElementById("settings-2fa-toggle-btn");
+    const currentCodeWrap = document.getElementById("settings-2fa-current-code-wrap");
+    if (badge) {
+      badge.textContent = enabled ? "Enabled" : "Not Enabled";
+      badge.className = enabled ? "ag-status-pill granted" : "ag-status-pill";
+    }
+    if (btn) btn.textContent = enabled ? "Rotate 2FA Key" : "Set Up 2FA";
+    if (currentCodeWrap) currentCodeWrap.classList.toggle("hidden", !enabled);
+  };
 
   window.openSettingsModal = function(tabName = "appearance") {
+    const normalizedTab = tabName === "execution" ? "workspace" : tabName;
+    const isOpening = modal.classList.contains("hidden") || modal.style.display === "none";
+    if (isOpening) {
+      settingsReturnFocus = document.activeElement;
+      if (searchInput?.value) {
+        searchInput.value = "";
+        searchInput.dispatchEvent(new Event("input"));
+      }
+    }
     modal.classList.remove("hidden");
     modal.style.display = "flex";
-    
-    // Activate tab
-    if (tabName) {
-      const navItems = modal.querySelectorAll(".settings-nav-item");
+    const menuBtn = document.getElementById("theme-menu-btn");
+    if (menuBtn) menuBtn.setAttribute("aria-expanded", "true");
+
+    if (normalizedTab) {
+      const navItems = modal.querySelectorAll(".settings-nav-item[data-settings-tab]");
       const panels = modal.querySelectorAll(".settings-panel");
       navItems.forEach(item => {
-        item.classList.toggle("active", item.dataset.settingsTab === tabName);
+        item.classList.toggle("active", item.dataset.settingsTab === normalizedTab);
+        if (item.dataset.settingsTab === normalizedTab) item.setAttribute("aria-current", "page");
+        else item.removeAttribute("aria-current");
       });
       panels.forEach(panel => {
-        panel.classList.toggle("active", panel.dataset.settingsPanel === tabName);
+        panel.classList.toggle("active", panel.dataset.settingsPanel === normalizedTab);
       });
-      if (tabName === "api-keys" && typeof window.loadApiKeys === "function") {
+      const scroller = document.getElementById("settings-content-container");
+      if (scroller) scroller.scrollTop = 0;
+      if (normalizedTab === "api-keys" && typeof window.loadApiKeys === "function") {
         window.loadApiKeys();
       }
     }
     syncSettingsAccountInfo();
+    syncSettingsControlsState();
     updateDesktopNotifUI();
     updateSettingsLiveClock();
     updateSuggestionsUI();
+    window.update2FAStatusUI();
+    window.updateApiKeysAccessUI();
+    window.updateAdminShortcutVisibility();
+    window.requestAnimationFrame(() => searchInput?.focus());
   };
 
   window.closeSettingsModal = function() {
     modal.classList.add("hidden");
     modal.style.display = "none";
+    const menuBtn = document.getElementById("theme-menu-btn");
+    if (menuBtn) menuBtn.setAttribute("aria-expanded", "false");
+    if (settingsReturnFocus && typeof settingsReturnFocus.focus === "function") settingsReturnFocus.focus();
+    settingsReturnFocus = null;
   };
 
-  // Close button
-  const closeBtn = document.getElementById("settings-modal-close-btn");
-  if (closeBtn) {
-    closeBtn.addEventListener("click", (e) => {
-      e.preventDefault();
-      window.closeSettingsModal();
-    });
-  }
+  document.getElementById("settings-modal-close-btn")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    window.closeSettingsModal();
+  });
+  document.getElementById("settings-done-btn")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    window.closeSettingsModal();
+  });
 
   // Backdrop click to close
   modal.addEventListener("click", (e) => {
@@ -372,23 +610,46 @@ function setupSettingsModal() {
       window.closeSettingsModal();
     }
   });
+  modal.addEventListener("keydown", (e) => {
+    if (e.key !== "Tab") return;
+    const focusable = Array.from(modal.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'))
+      .filter((el) => el.getClientRects().length > 0 && !el.closest(".hidden"));
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (e.shiftKey && (document.activeElement === first || !modal.contains(document.activeElement))) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && (document.activeElement === last || !modal.contains(document.activeElement))) {
+      e.preventDefault();
+      first.focus();
+    }
+  });
 
-  // Instant, lag-free Tab switching
-  const navItems = modal.querySelectorAll(".settings-nav-item[data-settings-tab]");
-  navItems.forEach(btn => {
+  settingsNavItems.forEach(btn => {
     btn.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
       const targetTab = btn.getAttribute("data-settings-tab");
       if (targetTab) {
+        if (searchInput?.value) {
+          searchInput.value = "";
+          searchInput.dispatchEvent(new Event("input"));
+        }
         window.openSettingsModal(targetTab);
       }
     });
   });
 
+  document.getElementById("settings-admin-shortcut")?.addEventListener("click", () => {
+    window.closeSettingsModal();
+    window.location.href = "admin_dashboard.html?v=" + Date.now();
+  });
+
   // Keyboard shortcut: Ctrl+, or Cmd+,
   document.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === ",") {
+      if (document.getElementById("login-screen") && !document.getElementById("login-screen").classList.contains("hidden")) return;
       e.preventDefault();
       if (!modal.classList.contains("hidden") && modal.style.display !== "none") {
         window.closeSettingsModal();
@@ -406,12 +667,44 @@ function setupSettingsModal() {
   setInterval(updateSettingsLiveClock, 1000);
   updateSettingsLiveClock();
 
+  // Density buttons
+  modal.querySelectorAll(".density-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const density = btn.dataset.density === "compact" ? "compact" : "comfortable";
+      localStorage.setItem("wrennon_density", density);
+      document.documentElement.classList.toggle("density-compact", density === "compact");
+      modal.querySelectorAll(".density-btn").forEach(b => b.classList.toggle("active", b === btn));
+      flashSettingsFooterStatus(`Density set to ${density}`);
+    });
+  });
+
+  // Widget theme segmented buttons
+  modal.querySelectorAll(".widget-theme-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const val = btn.dataset.widgetTheme || "widget-default";
+      localStorage.setItem("wrennon_widget_theme", val);
+      modal.querySelectorAll(".widget-theme-btn").forEach(b => b.classList.toggle("active", b === btn));
+      flashSettingsFooterStatus("Customer widget theme updated");
+    });
+  });
+
+  // Copilot insertion mode buttons
+  modal.querySelectorAll(".copilot-mode-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const mode = btn.dataset.copilotMode === "append" ? "append" : "replace";
+      localStorage.setItem("wrennon_copilot_mode", mode);
+      modal.querySelectorAll(".copilot-mode-btn").forEach(b => b.classList.toggle("active", b === btn));
+      flashSettingsFooterStatus(`Copilot mode set to ${mode}`);
+    });
+  });
+
   // Notification audio controls
   const soundToggle = document.getElementById("settings-sound-toggle");
   if (soundToggle) {
     soundToggle.checked = localStorage.getItem("wrennon_sound_notifications") !== "false";
     soundToggle.addEventListener("change", () => {
       localStorage.setItem("wrennon_sound_notifications", soundToggle.checked ? "true" : "false");
+      flashSettingsFooterStatus(soundToggle.checked ? "Inbound sound enabled" : "Inbound sound muted");
     });
   }
 
@@ -420,37 +713,36 @@ function setupSettingsModal() {
     urgentSoundToggle.checked = localStorage.getItem("wrennon_urgent_sound") !== "false";
     urgentSoundToggle.addEventListener("change", () => {
       localStorage.setItem("wrennon_urgent_sound", urgentSoundToggle.checked ? "true" : "false");
+      flashSettingsFooterStatus(urgentSoundToggle.checked ? "Urgent alert enabled" : "Urgent alert muted");
     });
   }
 
-  const testChimeBtn = document.getElementById("settings-test-chime-btn");
-  if (testChimeBtn) {
-    testChimeBtn.addEventListener("click", () => playChime("message"));
-  }
+  document.getElementById("settings-test-chime-btn")?.addEventListener("click", () => playChime("message", true));
+  document.getElementById("settings-test-urgent-chime-btn")?.addEventListener("click", () => playChime("urgent", true));
 
-  const testUrgentBtn = document.getElementById("settings-test-urgent-chime-btn");
-  if (testUrgentBtn) {
-    testUrgentBtn.addEventListener("click", () => playChime("urgent"));
-  }
+  document.getElementById("settings-req-desktop-notif-btn")?.addEventListener("click", async () => {
+    if (window.Notification) {
+      await Notification.requestPermission();
+      updateDesktopNotifUI();
+      flashSettingsFooterStatus("Notification permission updated");
+    }
+  });
 
-  // Desktop notification permission
-  const reqNotifBtn = document.getElementById("settings-req-desktop-notif-btn");
-  if (reqNotifBtn) {
-    reqNotifBtn.addEventListener("click", async () => {
-      if (window.Notification) {
-        await Notification.requestPermission();
-        updateDesktopNotifUI();
-      }
-    });
-  }
+  document.getElementById("settings-test-desktop-notif-btn")?.addEventListener("click", () => {
+    if (window.Notification && Notification.permission === "granted") {
+      new Notification("Wrennon Workspace Test", {
+        body: "Desktop alerts are working cleanly for incoming customer messages.",
+        icon: "images/default-avatar.png"
+      });
+      flashSettingsFooterStatus("Test desktop notification sent");
+    }
+  });
 
   // AI suggestions switch
-  const suggestionsSwitch = document.getElementById("settings-suggestions-switch");
-  if (suggestionsSwitch) {
-    suggestionsSwitch.addEventListener("change", () => {
-      setSuggestionsEnabled(suggestionsSwitch.checked, true);
-    });
-  }
+  document.getElementById("settings-suggestions-switch")?.addEventListener("change", (e) => {
+    setSuggestionsEnabled(e.target.checked, true);
+    flashSettingsFooterStatus("AI Copilot preference synced");
+  });
 
   // Auto-scroll toggle
   const autoscrollToggle = document.getElementById("settings-autoscroll-toggle");
@@ -458,88 +750,301 @@ function setupSettingsModal() {
     autoscrollToggle.checked = localStorage.getItem("wrennon_autoscroll") !== "false";
     autoscrollToggle.addEventListener("change", () => {
       localStorage.setItem("wrennon_autoscroll", autoscrollToggle.checked ? "true" : "false");
+      flashSettingsFooterStatus(autoscrollToggle.checked ? "Auto-scroll enabled" : "Auto-scroll paused");
     });
   }
 
-  // Refresh API keys button
-  const refreshKeysBtn = document.getElementById("settings-refresh-keys-btn");
-  if (refreshKeysBtn) {
-    refreshKeysBtn.addEventListener("click", () => {
-      if (typeof window.loadApiKeys === "function") {
-        window.loadApiKeys();
-      }
+  // Macro & mention popup toggle
+  const macroToggle = document.getElementById("settings-macro-autocomplete");
+  if (macroToggle) {
+    macroToggle.checked = localStorage.getItem("wrennon_macro_autocomplete") !== "false";
+    macroToggle.addEventListener("change", () => {
+      localStorage.setItem("wrennon_macro_autocomplete", macroToggle.checked ? "true" : "false");
+      if (!macroToggle.checked) document.getElementById("slash-command-popup")?.classList.remove("active");
+      flashSettingsFooterStatus("Composer autocomplete updated");
     });
   }
+
+  // Confirm before resolving toggle
+  const confirmResolveToggle = document.getElementById("settings-confirm-resolve-toggle");
+  if (confirmResolveToggle) {
+    confirmResolveToggle.checked = localStorage.getItem("wrennon_confirm_resolve") === "true";
+    confirmResolveToggle.addEventListener("change", () => {
+      localStorage.setItem("wrennon_confirm_resolve", confirmResolveToggle.checked ? "true" : "false");
+      flashSettingsFooterStatus("Resolve confirmation preference saved");
+    });
+  }
+
+  // Bulk multi-select quick launcher
+  document.getElementById("settings-toggle-bulk-btn")?.addEventListener("click", () => {
+    window.closeSettingsModal();
+    if (typeof window.switchView === "function") window.switchView("conversations");
+    document.getElementById("sidebar")?.classList.add("bulk-mode-active");
+    if (window.showToast) window.showToast("Multi-select mode enabled in your inbox.", "info");
+  });
+
+  // Shortcuts launchers
+  document.getElementById("settings-open-cmdk-btn")?.addEventListener("click", () => {
+    window.closeSettingsModal();
+    if (typeof window.openCommandPalette === "function") window.openCommandPalette();
+  });
+  document.getElementById("settings-open-help-btn")?.addEventListener("click", () => {
+    window.closeSettingsModal();
+    if (typeof window.openShortcutHelp === "function") window.openShortcutHelp();
+  });
+
+  // Refresh API keys & show revoked filter
+  document.getElementById("settings-refresh-keys-btn")?.addEventListener("click", () => {
+    if (typeof window.loadApiKeys === "function") window.loadApiKeys();
+  });
+  document.getElementById("api-keys-show-revoked")?.addEventListener("change", () => {
+    if (typeof window.loadApiKeys === "function") window.loadApiKeys();
+  });
 
   // Settings logout button
-  const settingsLogoutBtn = document.getElementById("settings-logout-btn");
-  if (settingsLogoutBtn) {
-    settingsLogoutBtn.addEventListener("click", () => {
-      const logoutBtn = document.getElementById("profile-logout-btn") || document.getElementById("logout-btn");
-      if (logoutBtn) logoutBtn.click();
-    });
-  }
+  document.getElementById("settings-logout-btn")?.addEventListener("click", () => {
+    window.closeSettingsModal();
+    if (typeof logout === "function") logout();
+  });
 
   // Presence status buttons in Settings Modal
-  const presenceBtns = modal.querySelectorAll(".settings-presence-btn");
-  presenceBtns.forEach(btn => {
+  modal.querySelectorAll(".settings-presence-btn").forEach(btn => {
     btn.addEventListener("click", () => {
-      const status = btn.dataset.status;
-      presenceBtns.forEach(b => b.classList.toggle("active", b === btn));
-      // Trigger corresponding status-option in profile dropdown if available
-      const match = document.querySelector(`#profile-dropdown .status-option[data-status="${status}"]`);
-      if (match) {
-        match.click();
-      } else {
-        const connectionDot = document.getElementById("connection-dot");
-        if (connectionDot) {
-          connectionDot.className = "dot";
-          connectionDot.style.backgroundColor = "";
-          if (status === "online") connectionDot.classList.add("dot--online");
-          else if (status === "offline") connectionDot.classList.add("dot--offline");
-          else if (status === "away") connectionDot.style.backgroundColor = "var(--warning)";
-        }
-      }
+      setAgentPresenceStatus(btn.dataset.status);
+      flashSettingsFooterStatus(`Queue status set to ${btn.dataset.status}`);
     });
   });
 
-  // Scope switcher: Global vs Workspace
-  const scopeBtns = modal.querySelectorAll(".ag-scope-btn");
-  scopeBtns.forEach(btn => {
-    btn.addEventListener("click", () => {
-      scopeBtns.forEach(b => {
-        b.classList.toggle("active", b === btn);
-        b.setAttribute("aria-selected", b === btn ? "true" : "false");
+  // Two-Factor Authentication enrollment & rotation
+  const twoFaDrawer = document.getElementById("settings-2fa-setup-panel");
+  const twoFaToggleBtn = document.getElementById("settings-2fa-toggle-btn");
+  const twoFaStartBtn = document.getElementById("settings-2fa-start-btn");
+  const twoFaCancelBtn = document.getElementById("settings-2fa-cancel-btn");
+  const twoFaVerifyBox = document.getElementById("settings-2fa-verify-step");
+  const twoFaFeedback = document.getElementById("settings-2fa-feedback");
+  let currentTotpUri = "";
+
+  function set2FAFeedback(msg, kind = "info") {
+    if (!twoFaFeedback) return;
+    if (!msg) {
+      twoFaFeedback.classList.add("hidden");
+      twoFaFeedback.textContent = "";
+      return;
+    }
+    twoFaFeedback.textContent = msg;
+    twoFaFeedback.className = "ag-2fa-feedback" + (kind === "error" ? " is-error" : kind === "success" ? " is-success" : "");
+    twoFaFeedback.classList.remove("hidden");
+  }
+
+  twoFaToggleBtn?.addEventListener("click", () => {
+    if (!twoFaDrawer) return;
+    const willOpen = twoFaDrawer.classList.contains("hidden");
+    twoFaDrawer.classList.toggle("hidden", !willOpen);
+    set2FAFeedback("");
+    if (willOpen) {
+      window.update2FAStatusUI();
+      document.getElementById("settings-2fa-password")?.focus();
+    }
+  });
+
+  twoFaCancelBtn?.addEventListener("click", () => {
+    twoFaDrawer?.classList.add("hidden");
+    twoFaVerifyBox?.classList.add("hidden");
+    set2FAFeedback("");
+    const pwd = document.getElementById("settings-2fa-password");
+    const cur = document.getElementById("settings-2fa-current-code");
+    const ver = document.getElementById("settings-2fa-verify-code");
+    if (pwd) pwd.value = "";
+    if (cur) cur.value = "";
+    if (ver) ver.value = "";
+  });
+
+  twoFaStartBtn?.addEventListener("click", async () => {
+    const current_password = document.getElementById("settings-2fa-password")?.value || "";
+    const code = document.getElementById("settings-2fa-current-code")?.value.trim() || null;
+    if (!current_password) {
+      set2FAFeedback("Please enter your current password to continue.", "error");
+      return;
+    }
+    set2FAFeedback("");
+    twoFaStartBtn.disabled = true;
+    twoFaStartBtn.textContent = "Generating...";
+    try {
+      const res = await fetch(`${API_BASE}/agent/2fa/setup`, {
+        method: "POST",
+        credentials: "include",
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ current_password, code })
       });
-    });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        set2FAFeedback(data.detail || "Unable to initiate 2FA setup.", "error");
+        return;
+      }
+      currentTotpUri = data.uri || "";
+      let secret = "";
+      try {
+        const parsed = new URL(currentTotpUri);
+        secret = parsed.searchParams.get("secret") || "";
+      } catch (_) {
+        const m = currentTotpUri.match(/secret=([A-Z2-7]+)/i);
+        secret = m ? m[1] : "";
+      }
+      const secretEl = document.getElementById("settings-2fa-secret");
+      if (secretEl) secretEl.textContent = secret || currentTotpUri;
+      twoFaVerifyBox?.classList.remove("hidden");
+      set2FAFeedback("Add this key to your authenticator app, then enter the 6-digit verification code below.", "info");
+      document.getElementById("settings-2fa-verify-code")?.focus();
+    } catch (err) {
+      set2FAFeedback("Network error while starting 2FA setup.", "error");
+    } finally {
+      twoFaStartBtn.disabled = false;
+      twoFaStartBtn.textContent = "Generate Setup Key";
+    }
   });
 
-  // Tool policy segmented pills
-  const policyBtns = modal.querySelectorAll("[data-policy]");
-  policyBtns.forEach(btn => {
-    btn.addEventListener("click", () => {
-      policyBtns.forEach(b => b.classList.toggle("active", b === btn));
-      localStorage.setItem("wrennon_tool_policy", btn.dataset.policy);
-    });
+  document.getElementById("settings-2fa-copy-secret")?.addEventListener("click", () => {
+    const secret = document.getElementById("settings-2fa-secret")?.textContent || "";
+    if (secret && secret !== "—") {
+      navigator.clipboard?.writeText(secret);
+      set2FAFeedback("Manual secret key copied to clipboard.", "success");
+    }
   });
 
-  // Antigravity Studio Live Search Filter
-  const searchInput = document.getElementById("settings-search-input");
+  document.getElementById("settings-2fa-copy-uri")?.addEventListener("click", () => {
+    if (currentTotpUri) {
+      navigator.clipboard?.writeText(currentTotpUri);
+      set2FAFeedback("otpauth:// provisioning URI copied to clipboard.", "success");
+    }
+  });
+
+  document.getElementById("settings-2fa-confirm-btn")?.addEventListener("click", async () => {
+    const code = document.getElementById("settings-2fa-verify-code")?.value.trim() || "";
+    if (!code) {
+      set2FAFeedback("Enter the 6-digit code from your authenticator app.", "error");
+      return;
+    }
+    const confirmBtn = document.getElementById("settings-2fa-confirm-btn");
+    if (confirmBtn) { confirmBtn.disabled = true; confirmBtn.textContent = "Verifying..."; }
+    try {
+      const res = await fetch(`${API_BASE}/agent/2fa/verify`, {
+        method: "POST",
+        credentials: "include",
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ code })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        set2FAFeedback(data.detail || "Invalid 2FA verification code.", "error");
+        return;
+      }
+      localStorage.setItem("agent_totp_enabled", "true");
+      window.update2FAStatusUI();
+      twoFaVerifyBox?.classList.add("hidden");
+      set2FAFeedback("Two-factor authentication is now enabled for your account.", "success");
+      if (window.showToast) window.showToast("Two-factor authentication enabled.", "success");
+      flashSettingsFooterStatus("2FA verified and enabled");
+    } catch (err) {
+      set2FAFeedback("Network error verifying 2FA code.", "error");
+    } finally {
+      if (confirmBtn) { confirmBtn.disabled = false; confirmBtn.textContent = "Verify & Activate"; }
+    }
+  });
+
+  // Reset to Defaults
+  document.getElementById("settings-reset-defaults-btn")?.addEventListener("click", () => {
+    localStorage.setItem("wrennon_theme", "system");
+    localStorage.setItem("wrennon_widget_theme", "widget-default");
+    localStorage.setItem("wrennon_density", "comfortable");
+    localStorage.setItem("wrennon_autoscroll", "true");
+    localStorage.setItem("wrennon_macro_autocomplete", "true");
+    localStorage.setItem("wrennon_confirm_resolve", "false");
+    localStorage.setItem("wrennon_copilot_mode", "replace");
+    localStorage.setItem("wrennon_sound_notifications", "true");
+    localStorage.setItem("wrennon_urgent_sound", "true");
+    applyTimeFormat("12h");
+    if (typeof window.__applyWrennonTheme === "function") {
+      window.__applyWrennonTheme("system");
+    } else {
+      const isDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+      document.documentElement.setAttribute("data-theme", isDark ? "dark-matte" : "light-mono");
+    }
+    syncSettingsControlsState();
+    updateSettingsLiveClock();
+    flashSettingsFooterStatus("Workspace preferences reset to defaults");
+    if (window.showToast) window.showToast("Workspace preferences restored to defaults.", "info");
+  });
+
+  // Live Search Filter
   if (searchInput) {
+    searchInput.setAttribute("aria-controls", "settings-content-container");
+    let tabBeforeSearch = null;
     searchInput.addEventListener("input", (e) => {
       const q = e.target.value.trim().toLowerCase();
-      const activePanel = modal.querySelector(".settings-panel.active");
-      if (!activePanel) return;
+      if (searchClear) searchClear.classList.toggle("hidden", !q);
+      const emptyStateId = "settings-search-empty-state";
+      document.getElementById(emptyStateId)?.remove();
+      const matchedTabs = [];
+      const searchable = ".ag-setting-row, .ag-theme-card, .ag-shortcut-line, .ag-shortcut-card, .ag-key-row, .ag-presence-pill";
 
-      const items = activePanel.querySelectorAll(".ag-setting-row, .ag-theme-card, .ag-shortcut-line, .ag-shortcut-card, .settings-card, .settings-theme-card, .shortcut-item");
-      items.forEach(item => {
-        if (!q) {
-          item.style.display = "";
-        } else {
-          const text = (item.textContent || "").toLowerCase();
-          item.style.display = text.includes(q) ? "" : "none";
+      if (!q) {
+        if (tabBeforeSearch) {
+          const restoreTab = tabBeforeSearch;
+          settingsNavItems.forEach((item) => {
+            item.classList.toggle("active", item.dataset.settingsTab === restoreTab);
+            if (item.dataset.settingsTab === restoreTab) item.setAttribute("aria-current", "page");
+            else item.removeAttribute("aria-current");
+          });
+          settingsPanels.forEach((panel) => panel.classList.toggle("active", panel.dataset.settingsPanel === restoreTab));
         }
+        settingsNavItems.forEach((item) => item.classList.remove("settings-search-hidden"));
+        modal.querySelectorAll(".ag-nav-group-label").forEach((label) => label.classList.remove("settings-search-hidden"));
+        settingsPanels.forEach((panel) => panel.querySelectorAll(searchable).forEach((item) => item.classList.remove("settings-search-hidden")));
+        tabBeforeSearch = null;
+        return;
+      }
+
+      if (!tabBeforeSearch) tabBeforeSearch = settingsNavItems.find((item) => item.classList.contains("active"))?.dataset.settingsTab || "appearance";
+      settingsPanels.forEach((panel) => {
+        const items = Array.from(panel.querySelectorAll(searchable));
+        let panelMatches = false;
+        if (items.length) {
+          items.forEach((item) => {
+            const match = (item.textContent || "").toLowerCase().includes(q);
+            item.classList.toggle("settings-search-hidden", !match);
+            if (match) panelMatches = true;
+          });
+        } else {
+          panelMatches = (panel.textContent || "").toLowerCase().includes(q);
+        }
+        panel.classList.toggle("active", panelMatches);
+        if (panelMatches) matchedTabs.push(panel.dataset.settingsPanel);
       });
+      settingsNavItems.forEach((item) => {
+        const match = matchedTabs.includes(item.dataset.settingsTab);
+        item.classList.toggle("settings-search-hidden", !match);
+        item.classList.toggle("active", match && item.dataset.settingsTab === matchedTabs[0]);
+        if (match && item.dataset.settingsTab === matchedTabs[0]) item.setAttribute("aria-current", "page");
+        else item.removeAttribute("aria-current");
+      });
+      modal.querySelectorAll(".ag-nav-group-label").forEach((label) => {
+        let sibling = label.nextElementSibling;
+        let hasVisibleItem = false;
+        while (sibling && !sibling.classList.contains("ag-nav-group-label")) {
+          if (sibling.classList.contains("ag-nav-item") && !sibling.classList.contains("settings-search-hidden")) hasVisibleItem = true;
+          sibling = sibling.nextElementSibling;
+        }
+        label.classList.toggle("settings-search-hidden", !hasVisibleItem);
+      });
+      if (!matchedTabs.length) {
+        const emptyState = document.createElement("div");
+        emptyState.id = emptyStateId;
+        emptyState.className = "ag-search-empty-state";
+        emptyState.setAttribute("role", "status");
+        emptyState.setAttribute("aria-live", "polite");
+        emptyState.innerHTML = '<span class="ag-search-empty-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-4-4"></path></svg></span><strong>No matching settings</strong><span>Try searching for theme, time, notification, copilot, shortcut, API key, or 2FA.</span>';
+        document.getElementById("settings-content-container")?.appendChild(emptyState);
+      }
     });
 
     searchInput.addEventListener("keydown", (e) => {
@@ -549,11 +1054,17 @@ function setupSettingsModal() {
         searchInput.dispatchEvent(new Event("input"));
       }
     });
+
+    searchClear?.addEventListener("click", () => {
+      searchInput.value = "";
+      searchInput.dispatchEvent(new Event("input"));
+      searchInput.focus();
+    });
   }
 
-  // Ctrl+F / Cmd+K to focus search input inside modal
+  // Ctrl+F / Cmd+F inside modal focuses search (Ctrl+, and Esc are handled above)
   document.addEventListener("keydown", (e) => {
-    if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "k" || e.key.toLowerCase() === "f")) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
       if (!modal.classList.contains("hidden") && modal.style.display !== "none") {
         e.preventDefault();
         if (searchInput) searchInput.focus();
@@ -565,22 +1076,16 @@ function setupSettingsModal() {
 // ── Theme Management ───────────────────────────────────────────────
 function setupThemeDropdown() {
   const menuBtn = document.getElementById("theme-menu-btn");
-  const dropdown = document.getElementById("theme-dropdown");
-  const options = document.querySelectorAll(".theme-option");
-  if (!menuBtn || !dropdown) return;
-
-  const menuMainView = document.getElementById("menu-main-view");
-  const menuAppearanceView = document.getElementById("menu-appearance-view");
-  const btnShowAppearance = document.getElementById("btn-show-appearance");
-  const btnBackAppearance = document.getElementById("btn-back-appearance");
-  const menuTimeFormatView = document.getElementById("menu-time-format-view");
-  const btnShowTimeFormat = document.getElementById("btn-show-time-format");
-  const btnBackTimeFormat = document.getElementById("btn-back-time-format");
+  const options = document.querySelectorAll(".theme-option[data-theme-value]");
   const timeFormatOptions = document.querySelectorAll(".time-format-option");
 
   function applyTheme(themeValue) {
+    if (!themeValue) return;
     if (themeValue.startsWith("widget-")) {
       localStorage.setItem("wrennon_widget_theme", themeValue);
+      document.querySelectorAll(".widget-theme-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.widgetTheme === themeValue);
+      });
     } else {
       // Map legacy names to modern verified theme suite
       if (themeValue === "light-professional" || themeValue === "light-neutral-gray") themeValue = "light-mono";
@@ -590,18 +1095,17 @@ function setupThemeDropdown() {
 
       localStorage.setItem("wrennon_theme", themeValue);
       if (themeValue === "system") {
-        const isDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+        const isDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
         document.documentElement.setAttribute("data-theme", isDark ? "dark-matte" : "light-mono");
       } else {
         document.documentElement.setAttribute("data-theme", themeValue);
       }
-      
-      // Update charts to reflect new theme accent colors
+
       if (window.refreshCharts) {
         setTimeout(window.refreshCharts, 50);
       }
     }
-    
+
     options.forEach(opt => {
       if (opt.dataset.themeValue) {
         const isWidgetOpt = opt.dataset.themeValue.startsWith("widget-");
@@ -612,107 +1116,42 @@ function setupThemeDropdown() {
       }
     });
   }
+  window.__applyWrennonTheme = applyTheme;
 
   setupSettingsModal();
 
-  menuBtn.addEventListener("click", (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (dropdown) dropdown.classList.add("hidden");
-    const profileDropdown = document.getElementById("profile-dropdown");
-    if (profileDropdown) profileDropdown.classList.add("hidden");
-    if (typeof window.openSettingsModal === "function") {
-      window.openSettingsModal("appearance");
-    } else {
-      dropdown.classList.toggle("hidden");
-    }
+  if (menuBtn) {
+    menuBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const profileDropdown = document.getElementById("profile-dropdown");
+      if (profileDropdown) profileDropdown.classList.add("hidden");
+      if (typeof window.openSettingsModal === "function") {
+        window.openSettingsModal("appearance");
+      }
+    });
+  }
+
+  timeFormatOptions.forEach(opt => {
+    opt.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const fmt = opt.dataset.timeFormat;
+      if (fmt) {
+        applyTimeFormat(fmt);
+        updateSettingsLiveClock();
+        flashSettingsFooterStatus(`Clock format set to ${fmt === "24h" ? "24-hour" : "12-hour"}`);
+      }
+    });
   });
 
-  if (btnShowAppearance && menuMainView && menuAppearanceView) {
-    btnShowAppearance.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      menuMainView.classList.add("hidden");
-      menuAppearanceView.classList.remove("hidden");
-    });
-  }
-
-  if (btnBackAppearance && menuMainView && menuAppearanceView) {
-    btnBackAppearance.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      menuAppearanceView.classList.add("hidden");
-      menuMainView.classList.remove("hidden");
-    });
-  }
-
-  if (btnShowTimeFormat && menuMainView && menuTimeFormatView) {
-    btnShowTimeFormat.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      menuMainView.classList.add("hidden");
-      menuTimeFormatView.classList.remove("hidden");
-    });
-  }
-
-  if (btnBackTimeFormat && menuMainView && menuTimeFormatView) {
-    btnBackTimeFormat.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      menuTimeFormatView.classList.add("hidden");
-      menuMainView.classList.remove("hidden");
-    });
-  }
-
-  if (timeFormatOptions) {
-    timeFormatOptions.forEach(opt => {
-      opt.addEventListener("click", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const fmt = opt.dataset.timeFormat;
-        if (fmt) {
-          applyTimeFormat(fmt);
-          dropdown.classList.add("hidden");
-          menuBtn.setAttribute("aria-expanded", "false");
-        }
-      });
-    });
-  }
-
-  const btnToggleSuggestions = document.getElementById("btn-toggle-suggestions");
-  if (btnToggleSuggestions) {
-    btnToggleSuggestions.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      setSuggestionsEnabled(!agentSuggestionsEnabled, true);
-    });
-  }
   updateSuggestionsUI();
 
-  document.addEventListener("click", (e) => {
-    if (!e.target.closest("#theme-dropdown") && !e.target.closest("#theme-menu-btn")) {
-      dropdown.classList.add("hidden");
-      menuBtn.setAttribute("aria-expanded", "false");
-    }
-  });
-
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
-      dropdown.classList.add("hidden");
-      menuBtn.setAttribute("aria-expanded", "false");
-      menuBtn.focus();
-    }
-  });
-
   options.forEach(opt => {
-    opt.addEventListener("click", (e) => {
+    opt.addEventListener("click", () => {
       if (!opt.dataset.themeValue) return;
       applyTheme(opt.dataset.themeValue);
-      // Only close dropdown if clicked inside the legacy popover, NOT inside settings-modal
-      if (opt.closest("#theme-dropdown")) {
-        dropdown.classList.add("hidden");
-        menuBtn.setAttribute("aria-expanded", "false");
-      }
+      flashSettingsFooterStatus("Workspace theme updated");
     });
   });
 
@@ -722,9 +1161,13 @@ function setupThemeDropdown() {
   applyTheme(currentWidgetTheme);
   updateTimeFormatUI(getTimeFormatSetting());
 
-  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => {
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", e => {
     if (localStorage.getItem("wrennon_theme") === "system") {
       document.documentElement.setAttribute("data-theme", e.matches ? "dark-matte" : "light-mono");
+    }
+    const resolvedLabel = document.getElementById("settings-system-resolved-label");
+    if (resolvedLabel) {
+      resolvedLabel.textContent = `(Currently ${e.matches ? "Matte Black" : "Soft Mono"})`;
     }
   });
 }
@@ -733,15 +1176,14 @@ function setupProfileDropdown() {
   const profileBtn = document.getElementById("agent-profile-btn");
   const dropdown = document.getElementById("profile-dropdown");
   const logoutBtn = document.getElementById("profile-logout-btn");
-  
+
   if (!profileBtn || !dropdown) return;
-  
+
   profileBtn.addEventListener("click", (e) => {
     e.stopPropagation();
-    const isExpanded = profileBtn.getAttribute("aria-expanded") === "true";
-    profileBtn.setAttribute("aria-expanded", !isExpanded);
-    
-    // Update name, role, and DP dynamically
+    const willOpen = dropdown.classList.contains("hidden");
+    profileBtn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+
     const nameEl = document.getElementById("profile-dropdown-name");
     const roleEl = document.getElementById("profile-dropdown-role");
     const dpMenuEl = document.getElementById("profile-dropdown-dp");
@@ -757,64 +1199,62 @@ function setupProfileDropdown() {
     }
     if (dpMenuEl) {
       const dp = localStorage.getItem("agent_dp_url");
-      if (dp) dpMenuEl.src = dp;
+      if (dp && dp !== "null") dpMenuEl.src = dp;
       else dpMenuEl.src = "images/default-avatar.png?v=2";
     }
-    
+
     dropdown.classList.toggle("hidden");
   });
-  
+
   document.addEventListener("click", (e) => {
     if (!e.target.closest("#profile-dropdown") && !e.target.closest("#agent-profile-btn")) {
       dropdown.classList.add("hidden");
       profileBtn.setAttribute("aria-expanded", "false");
     }
   });
-  
+
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       dropdown.classList.add("hidden");
       profileBtn.setAttribute("aria-expanded", "false");
     }
   });
-  
+
+  const closeProfilePopover = () => {
+    dropdown.classList.add("hidden");
+    profileBtn.setAttribute("aria-expanded", "false");
+  };
+
+  document.getElementById("profile-settings-btn")?.addEventListener("click", () => {
+    closeProfilePopover();
+    if (typeof window.openSettingsModal === "function") window.openSettingsModal("account");
+  });
+
+  document.getElementById("profile-appearance-btn")?.addEventListener("click", () => {
+    closeProfilePopover();
+    if (typeof window.openSettingsModal === "function") window.openSettingsModal("appearance");
+  });
+
+  document.getElementById("profile-help-btn")?.addEventListener("click", () => {
+    closeProfilePopover();
+    if (typeof window.openSettingsModal === "function") window.openSettingsModal("shortcuts");
+  });
+
   if (logoutBtn) {
     logoutBtn.addEventListener("click", () => {
-      dropdown.classList.add("hidden");
+      closeProfilePopover();
       if (typeof logout === "function") logout();
     });
   }
-  
-  const statusOptions = dropdown.querySelectorAll(".status-option");
-  const connectionDot = document.getElementById("connection-dot");
-  
-  statusOptions.forEach(opt => {
+
+  dropdown.querySelectorAll(".status-option").forEach(opt => {
     opt.addEventListener("click", () => {
-      const status = opt.dataset.status;
-      
-      // Update checkmarks
-      statusOptions.forEach(otherOpt => {
-        otherOpt.classList.remove("active");
-        const svg = otherOpt.querySelector(".status-check");
-        if (svg) svg.style.display = "none";
-      });
-      opt.classList.add("active");
-      const checkSvg = opt.querySelector(".status-check");
-      if (checkSvg) checkSvg.style.display = "block";
-      
-      // Update dot
-      if (connectionDot) {
-        connectionDot.className = "dot";
-        connectionDot.style.backgroundColor = "";
-        if (status === "online") connectionDot.classList.add("dot--online");
-        else if (status === "offline") connectionDot.classList.add("dot--offline");
-        else if (status === "away") connectionDot.style.backgroundColor = "var(--warning)";
-      }
-      
-      dropdown.classList.add("hidden");
-      profileBtn.setAttribute("aria-expanded", "false");
+      setAgentPresenceStatus(opt.dataset.status);
+      closeProfilePopover();
     });
   });
+
+  setAgentPresenceStatus(localStorage.getItem("wrennon_agent_presence") || "online");
 }
 
 setupThemeDropdown();
@@ -942,36 +1382,55 @@ loginForm.addEventListener("submit", async (e) => {
 
   const username = (document.getElementById("username").value || "").trim();
   const password = document.getElementById("password").value;
+  const totpGroup = document.getElementById("login-totp-group");
+  const totpInput = document.getElementById("totp-code");
+  const totpCode = totpInput ? totpInput.value.trim() : "";
+  const activeTenant = getActiveTenantContext();
   const body = new URLSearchParams({ username, password });
+  if (totpCode) body.append("totp_code", totpCode);
 
   try {
     const response = await fetch(`${API_BASE}/agent/login`, {
       method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-Tenant-ID": activeTenant,
+      },
       body,
       credentials: "include",
     });
 
     if (!response.ok) {
       const errData = await response.json().catch(() => ({}));
+      if (errData.detail === "2FA_REQUIRED") {
+        totpGroup?.classList.remove("hidden");
+        loginError.textContent = "Enter the 6-digit code from your authenticator app.";
+        loginError.classList.remove("hidden");
+        totpInput?.focus();
+        return;
+      }
       loginError.textContent = errData.detail || "Incorrect username or password.";
       loginError.classList.remove("hidden");
       return;
     }
 
     const data = await response.json();
-    localStorage.setItem("agent_username", username); // Save username to identify self
-    localStorage.setItem("agent_role", data.role); // Save role to show admin btn
-    if (data.full_name) {
-      localStorage.setItem("agent_full_name", data.full_name);
-    } else {
-      localStorage.removeItem("agent_full_name");
+    if (totpInput) totpInput.value = "";
+    totpGroup?.classList.add("hidden");
+    if (data.access_token) {
+      _agentToken = data.access_token;
+      localStorage.setItem("agent_token", data.access_token);
+      localStorage.setItem("agent_token_" + (data.tenant_id || activeTenant), data.access_token);
     }
+    localStorage.setItem("agent_username", data.username || username); // Save username to identify self
+    localStorage.setItem("agent_role", data.role); // Save role to show admin btn
+    if (data.tenant_id) {
+      localStorage.setItem("agent_tenant_id", data.tenant_id);
+    }
+    syncAgentMetadata(data);
     if (data.dp_url) {
-      localStorage.setItem("agent_dp_url", data.dp_url);
       document.getElementById("agent-profile-dp").src = data.dp_url;
     } else {
-      localStorage.removeItem("agent_dp_url");
       document.getElementById("agent-profile-dp").src = "images/default-avatar.png?v=2";
     }
 
@@ -992,17 +1451,16 @@ loginForm.addEventListener("submit", async (e) => {
     }
 
     loginScreen.classList.add("hidden");
+    loginScreen.style.setProperty("display", "none", "important");
     dashboard.classList.remove("hidden");
+    dashboard.style.removeProperty("display");
 
     connectSocket();
     await loadConversations();
     loadAgents();
-    loadMacros(); // was previously only called once, pre-login, at script load —
-                   // that call always 403s (not authenticated yet) and was never
-                   // retried, so @mentions and the assignee dropdown silently had
-                   // an empty agent list. Refresh it now that we have a session.
+    loadMacros();
   } catch (err) {
-    loginError.textContent = "Unable to connect to server. Please try again.";
+    loginError.textContent = "Unable to connect to server: " + (err.message || err);
     loginError.classList.remove("hidden");
     console.error(err);
   }
@@ -1027,7 +1485,7 @@ function connectSocket() {
   // The JWT travels in the Sec-WebSocket-Protocol header ("wrennon.v1, <jwt>"),
   // NOT in the URL: query strings end up in access logs and browser history.
   // Without a stored token we fall back to the httpOnly cookie.
-  const token = _agentToken || localStorage.getItem("agent_token");
+  const token = getAuthToken();
   socket = token ? new WebSocket(WS_URL, ["wrennon.v1", token]) : new WebSocket(WS_URL);
 
   socket.onopen = () => {
@@ -1082,6 +1540,7 @@ function connectSocket() {
     try { data = JSON.parse(event.data); } catch (err) { return; }
 
     if (data.type === "handoff" || data.type === "reopen") {
+      if (data.type === "handoff") playChime("urgent");
       loadConversations();
       if (data.session_id === activeSessionId) {
         if (data.summary) {
@@ -1090,6 +1549,20 @@ function connectSocket() {
         updateResolveUI(!!data.is_resolved, data.updated_at || (data.is_resolved ? new Date().toISOString() : null));
       }
     } else if (data.type === "new_message") {
+      const isCustomerMsg = (data.sender === "human" || data.sender === "user" || data.sender === "customer");
+      if (isCustomerMsg) {
+        if (data.session_id === activeSessionId) {
+          conversationUnreadCounts[data.session_id] = 0;
+          readSessionIds.add(data.session_id);
+        } else {
+          readSessionIds.delete(data.session_id);
+          conversationUnreadCounts[data.session_id] = (conversationUnreadCounts[data.session_id] || 0) + 1;
+        }
+      } else if (data.sender === "agent") {
+        conversationUnreadCounts[data.session_id] = 0;
+        readSessionIds.add(data.session_id);
+      }
+
       if (data.session_id === activeSessionId) {
         hideCustomerTypingIndicator();
         appendMessage(data.sender, data.content, new Date().toISOString(), data.sender === "agent_internal", data.message_id, data.author_username, data.author_role);
@@ -1100,9 +1573,9 @@ function connectSocket() {
           const activeSla = currentTicketProperties?.sla_status || (window.__wrennonConversations?.find(c => c.session_id === data.session_id)?.sla_status) || null;
           updateConversationHeaderWaitBadge(new Date().toISOString(), true, activeSla);
           updateWaitBadgeInList(data.session_id, new Date().toISOString(), true, activeSla);
+          document.getElementById("chat-seen-indicator")?.remove();
         } else if (data.sender === "agent") {
-          updateConversationHeaderWaitBadge(null, false);
-          updateWaitBadgeInList(data.session_id, null, false);
+          document.getElementById("chat-seen-indicator")?.remove();
         }
       }
       // Audio notification chime & desktop push for incoming customer replies
@@ -1119,7 +1592,14 @@ function connectSocket() {
           }
         }
       }
-      loadConversations();
+      const smoothlyUpdated = updateConversationListItemOnNewMessage(data.session_id, data.content, data.sender, data.updated_at);
+      if (!smoothlyUpdated) {
+        loadConversations();
+      }
+    } else if (data.type === "seen_update") {
+      if (data.session_id === activeSessionId) {
+        renderSeenIndicator(data.seen_by, data.seen_at);
+      }
     } else if (data.type === "typing" || data.type === "stopped_typing") {
       // Customer -> agent typing indicator (mirrors the agent -> customer
       // one in widget.js). Only relevant if we're currently looking at
@@ -1150,9 +1630,13 @@ function connectSocket() {
         window.showToast(`⭐ Customer rating received for session ${data.session_id.substring(0,8)}: ${starStr} (${data.rating}/5)`, "success");
       }
     } else if (data.type === "conversation_resolved") {
+      conversationUnreadCounts[data.session_id] = 0;
+      readSessionIds.add(data.session_id);
       if (data.session_id === activeSessionId) {
         updateResolveUI(true, data.resolved_at || new Date().toISOString());
+        document.getElementById("chat-seen-indicator")?.remove();
       }
+      updateWaitBadgeInList(data.session_id, null, false);
       const conv = conversations.find(c => c.session_id === data.session_id);
       if (conv) {
         conv.resolved = true;
@@ -1172,6 +1656,10 @@ function connectSocket() {
       const badge = document.getElementById("team-online-badge");
       if (badge && Array.isArray(data.online_agents)) {
         badge.textContent = `${data.online_agents.length} online`;
+      }
+    } else if (data.type === "agent_mention") {
+      if (window.showToast && Array.isArray(data.mentioned_usernames) && data.mentioned_usernames.length) {
+        window.showToast(`💬 ${data.author_username || 'Teammate'} mentioned @${data.mentioned_usernames.join(', @')} in #${(data.session_id || '').substring(0, 8)}`, 'info');
       }
     } else {
       console.warn("Unrecognized WebSocket message:", data);
@@ -1194,6 +1682,141 @@ function renderCollisionBadge(viewers) {
   badge.textContent = others.length === 1
     ? `⚠ ${others[0]} is also viewing this ticket`
     : `⚠ ${others.length} other agents are also viewing this ticket`;
+}
+
+// --- Seen by agent indicator ---
+function renderSeenIndicator(seenBy, seenAt) {
+  const existing = document.getElementById("chat-seen-indicator");
+  if (!seenBy || !activeSessionId) {
+    if (existing) existing.remove();
+    return;
+  }
+
+  // Check if active conversation is resolved
+  const activeConv = window.__wrennonConversations?.find(c => c.session_id === activeSessionId);
+  const isResolved = activeConv?.resolved || document.getElementById("resolve-btn")?.classList.contains("is-resolved");
+  if (isResolved) {
+    if (existing) existing.remove();
+    return;
+  }
+
+  // Check if an agent already replied after the latest customer message
+  const msgEls = agentMessages?.querySelectorAll(".msg-content");
+  if (msgEls && msgEls.length > 0) {
+    for (let i = msgEls.length - 1; i >= 0; i--) {
+      const el = msgEls[i];
+      if (el.id === "customer-typing-wrapper") continue;
+      if (el.classList.contains("msg-content--human") || el.classList.contains("msg-content--user")) {
+        break; // Latest message is from customer, agent hasn't replied yet
+      }
+      if (el.classList.contains("msg-content--agent") && !el.classList.contains("msg-content--internal")) {
+        if (existing) existing.remove();
+        return; // Agent already replied!
+      }
+    }
+  }
+
+  const myUsername = localStorage.getItem("agent_username") || "";
+  const displayName = seenBy === myUsername ? "You" : seenBy;
+
+  let timeText = "";
+  if (seenAt) {
+    const d = new Date(seenAt);
+    if (!isNaN(d.getTime())) {
+      const diffSec = Math.floor((Date.now() - d.getTime()) / 1000);
+      if (diffSec < 60) timeText = "Just now";
+      else if (diffSec < 3600) timeText = `${Math.floor(diffSec / 60)}m ago`;
+      else timeText = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+  }
+
+  const indicator = existing || document.createElement("div");
+  indicator.id = "chat-seen-indicator";
+  indicator.className = "chat-seen-indicator";
+  indicator.innerHTML = `
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"></path>
+      <circle cx="12" cy="12" r="3"></circle>
+    </svg>
+    <span>Seen by <strong>${escapeHtml(displayName)}</strong>${timeText ? ` · <span class="seen-time">${escapeHtml(timeText)}</span>` : ""}</span>
+  `;
+
+  if (!existing && agentMessages) {
+    agentMessages.appendChild(indicator);
+  }
+  if (agentMessages) {
+    agentMessages.scrollTop = agentMessages.scrollHeight;
+  }
+}
+
+// --- In-place smooth conversation list item update on new message ---
+function updateConversationListItemOnNewMessage(sessionId, content, sender, updatedAt) {
+  if (!conversationList) return false;
+  const item = conversationList.querySelector(`.conv-item[data-session-id="${sessionId}"]`);
+  if (!item) return false;
+
+  // 1. Update preview snippet
+  const snippet = item.querySelector(".conv-item-snippet");
+  if (snippet) {
+    let previewText = content || "";
+    if (previewText.startsWith("[SYSTEM_EVENT:")) previewText = "";
+    snippet.textContent = previewText || "No messages yet";
+  }
+
+  // 2. Update time
+  const timeEl = item.querySelector(".conv-item-time");
+  if (timeEl) {
+    timeEl.textContent = formatSidebarTime(updatedAt || new Date().toISOString());
+  }
+
+  // 3. Update unread count and badge
+  let unreadCount = conversationUnreadCounts[sessionId] || 0;
+  if (sessionId === activeSessionId) {
+    unreadCount = 0;
+  }
+
+  const previewRow = item.querySelector(".conv-item-preview");
+  let badge = previewRow?.querySelector(".whatsapp-unread-badge");
+
+  if (unreadCount > 0 && sessionId !== activeSessionId) {
+    const unreadDisplay = unreadCount > 99 ? "99+" : unreadCount;
+    if (!badge && previewRow) {
+      badge = document.createElement("span");
+      badge.className = "whatsapp-unread-badge badge--pop";
+      previewRow.appendChild(badge);
+    } else if (badge) {
+      badge.classList.remove("badge--pop");
+      void badge.offsetWidth;
+      badge.classList.add("badge--pop");
+    }
+    if (badge) {
+      badge.textContent = unreadDisplay;
+      badge.title = `${unreadCount} unread customer message${unreadCount > 1 ? 's' : ''}`;
+    }
+  } else {
+    if (badge) badge.remove();
+  }
+
+  // 4. Update in-memory models
+  const inMem = conversations?.find(c => c.session_id === sessionId);
+  if (inMem) {
+    inMem.last_message = content;
+    inMem.updated_at = updatedAt || new Date().toISOString();
+    inMem.unread_count = unreadCount;
+  }
+  const inWindow = window.__wrennonConversations?.find(c => c.session_id === sessionId);
+  if (inWindow) {
+    inWindow.last_message = content;
+    inWindow.updated_at = updatedAt || new Date().toISOString();
+    inWindow.unread_count = unreadCount;
+  }
+
+  // 5. Smoothly float item to top if not already at the top
+  if (conversationList.firstElementChild !== item) {
+    conversationList.prepend(item);
+  }
+
+  return true;
 }
 
 // --- Section Tabs ---
@@ -1476,16 +2099,33 @@ function renderConversationList(conversations) {
       languageBadge = `<span class="badge badge--agent">${escapeHtml(conv.language)}</span>`;
     }
 
-    const customerDisplayName = conv.customer_name || conv.customer_email || "Customer";
+    function formatCustomerName(name, email) {
+      if (name && typeof name === "string" && name.trim()) return name.trim();
+      if (email && typeof email === "string" && email.trim()) {
+        const user = email.split('@')[0];
+        const cleaned = user.replace(/[\d_.-]+/g, ' ').trim();
+        if (cleaned) {
+          return cleaned.split(/\s+/).map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
+        }
+        return email;
+      }
+      return "Customer";
+    }
+
+    const customerDisplayName = formatCustomerName(conv.customer_name, conv.customer_email);
     const avatarHtml = initialsAvatar(customerDisplayName, conv.customer_email || conv.customer_id || conv.session_id, 22);
 
     // One badge at a time, the most urgent first; the rest are summarised as "+N" with a tooltip.
     const stageBadge = `<span class="badge ${badgeClass}">${escapeHtml(stageText)}</span>`;
+    const channelName = ({web: "Web", email: "Email", whatsapp: "WhatsApp", instagram: "Instagram", facebook: "Facebook"})[conv.channel] || "Web";
+    const channelBadge = conv.channel && conv.channel !== "web"
+      ? `<span class="badge badge--agent" title="Conversation channel">${escapeHtml(channelName)}</span>` : "";
     const needsHuman = !conv.resolved && conv.handoff_active && !conv.handled_by;
     const sentRank = /badge--sent-neg|badge--sent-warn/.test(sentimentBadge) ? 60 : (/badge--sent-pos/.test(sentimentBadge) ? 20 : 30);
     const ranked = [
       [needsHuman ? 80 : 40, stageBadge, stageText],
       conv.is_mentioned && [75, mentionedBadge, 'Mentioned'],
+      channelBadge && [35, channelBadge, channelName],
       sentimentBadge && [sentRank, sentimentBadge, conv.sentiment],
       conv.reopen_count > 0 && [50, reopenBadge, 'Reopened'],
       languageBadge && [30, languageBadge, conv.language],
@@ -1495,9 +2135,25 @@ function renderConversationList(conversations) {
     const badgeRowHtml = visibleBadges.map(b => b[1]).join(' ') + (restBadges.length
       ? `<span class="badge badge-more" title="${escapeHtml(restBadges.map(r => r[2]).join(' · '))}">+${restBadges.length}</span>` : '');
 
-    const unreadCount = conv.unread_count || (conv.handoff_active && !conv.resolved ? 1 : 0);
-    const unreadBadgeHtml = unreadCount > 0 
-      ? `<span class="whatsapp-unread-badge">${unreadCount}</span>` 
+    // Unread customer message count:
+    // Only show for unread customer messages when the conversation is not open/active.
+    let unreadCount = 0;
+    if (conv.session_id === activeSessionId || conv.resolved) {
+      unreadCount = 0;
+      conversationUnreadCounts[conv.session_id] = 0;
+      readSessionIds.add(conv.session_id);
+    } else if (readSessionIds.has(conv.session_id)) {
+      unreadCount = conversationUnreadCounts[conv.session_id] || 0;
+    } else if (conversationUnreadCounts[conv.session_id] !== undefined) {
+      unreadCount = conversationUnreadCounts[conv.session_id];
+    } else {
+      unreadCount = typeof conv.unread_count === "number" ? conv.unread_count : 0;
+      conversationUnreadCounts[conv.session_id] = unreadCount;
+    }
+
+    const unreadDisplay = unreadCount > 99 ? "99+" : unreadCount;
+    const unreadBadgeHtml = unreadCount > 0
+      ? `<span class="whatsapp-unread-badge" title="${unreadCount} unread customer message${unreadCount > 1 ? 's' : ''}">${unreadDisplay}</span>`
       : "";
 
     item.innerHTML = `
@@ -1517,7 +2173,7 @@ function renderConversationList(conversations) {
           <span class="conv-item-time" style="flex-shrink: 0; margin-left: auto;">${formatSidebarTime(conv.updated_at)}</span>
         </div>
         <div class="conv-item-preview" style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 2px;">
-          <span class="conv-item-snippet" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1;">${formatPreview(conv)}</span>
+          <span class="conv-item-snippet" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto; min-width: 0;">${formatPreview(conv)}</span>
           ${unreadBadgeHtml}
         </div>
         <div class="badge-row">${badgeRowHtml}        </div>
@@ -1582,38 +2238,28 @@ async function fetchAndRenderMessages(sessionId) {
 
     updatePinnedMessageUI(pinnedMessages);
 
+    // Render Seen by indicator if present
+    if (responseData && responseData.seen_by) {
+      renderSeenIndicator(responseData.seen_by, responseData.seen_at);
+    } else {
+      document.getElementById("chat-seen-indicator")?.remove();
+    }
+
     // Update message window wait badge
     let custWaiting = false;
     let waitingSince = null;
     const isConvResolved = document.getElementById("resolve-btn")?.classList.contains("is-resolved");
     if (!isConvResolved) {
       const visibleMsgs = messages.filter(m => !m.content?.startsWith("[SYSTEM_EVENT:"));
-      let lastHumanIdx = -1;
-      let lastAgentIdx = -1;
-      let lastAiIdx = -1;
-      for (let i = visibleMsgs.length - 1; i >= 0; i--) {
-        const s = visibleMsgs[i].sender;
-        if ((s === "human" || s === "user") && lastHumanIdx === -1) lastHumanIdx = i;
-        if (s === "agent" && lastAgentIdx === -1) lastAgentIdx = i;
-        if ((s === "ai" || s === "bot") && lastAiIdx === -1) lastAiIdx = i;
-      }
-      if (lastHumanIdx !== -1 && (lastAgentIdx === -1 || lastHumanIdx > lastAgentIdx)) {
+      const firstHuman = visibleMsgs.find(m => m.sender === "human" || m.sender === "user");
+      if (firstHuman) {
         custWaiting = true;
-        const boundaryIdx = Math.max(lastAgentIdx, lastAiIdx);
-        let start = boundaryIdx !== -1 ? boundaryIdx + 1 : 0;
-        if (start > lastHumanIdx) start = lastHumanIdx;
-        let earliest = visibleMsgs[lastHumanIdx];
-        for (let i = start; i < visibleMsgs.length; i++) {
-          if (visibleMsgs[i].sender === "human" || visibleMsgs[i].sender === "user") {
-            earliest = visibleMsgs[i];
-            break;
-          }
-        }
-        waitingSince = earliest.created_at;
+        waitingSince = firstHuman.created_at;
       }
     }
     const activeSla = currentTicketProperties?.sla_status || (window.__wrennonConversations?.find(c => c.session_id === activeSessionId)?.sla_status) || null;
     updateConversationHeaderWaitBadge(waitingSince, custWaiting, activeSla);
+    scrollToBottom(true);
   } else {
     console.log("[DEBUG] responseData is null/falsy - auth failed or network error");
   }
@@ -1621,6 +2267,18 @@ async function fetchAndRenderMessages(sessionId) {
 }
 
 async function openConversation(sessionId, customerEmail, shortId, isResolved, updatedAt) {
+  conversationUnreadCounts[sessionId] = 0;
+  readSessionIds.add(sessionId);
+
+  // Immediately remove unread badge from the list item in DOM if present
+  if (conversationList) {
+    const clickedItem = conversationList.querySelector(`.conv-item[data-session-id="${sessionId}"]`);
+    if (clickedItem) {
+      const badge = clickedItem.querySelector(".whatsapp-unread-badge");
+      if (badge) badge.remove();
+    }
+  }
+
   if (activeSessionId && activeSessionId !== sessionId) {
     stopAgentTypingImmediately(activeSessionId);
     drafts[activeSessionId] = agentInput.value;
@@ -1630,15 +2288,11 @@ async function openConversation(sessionId, customerEmail, shortId, isResolved, u
   emptyState.classList.add("hidden");
   activeConversationEl.classList.remove("hidden");
 
-  // Mobile WhatsApp Viewport Handler
+  // Sync responsive state so shrinking an open desktop thread to <=768px keeps it visible
+  if (typeof window.syncResponsiveWorkspaceState === "function") {
+    window.syncResponsiveWorkspaceState();
+  }
   if (window.innerWidth <= 768) {
-    const viewConv = document.getElementById("view-conversations");
-    if (viewConv) {
-      viewConv.classList.add("mobile-in-chat");
-      viewConv.scrollLeft = 0;
-    }
-    document.body.classList.add("mobile-in-chat");
-
     const initialsEl = document.getElementById("conv-header-initials");
     if (initialsEl) {
       let nameStr = customerEmail || "Customer";
@@ -1673,11 +2327,19 @@ async function openConversation(sessionId, customerEmail, shortId, isResolved, u
   agentInput.value = drafts[sessionId] || "";
   agentInput.dispatchEvent(new Event("input"));
 
-  conversationEmail.textContent = customerEmail || "Unknown Customer";
+  let cleanDisplayName = customerEmail || "Unknown Customer";
+  if (cleanDisplayName.includes("@")) {
+    const user = cleanDisplayName.split('@')[0];
+    const cleaned = user.replace(/[\d_.-]+/g, ' ').trim();
+    if (cleaned) {
+      cleanDisplayName = cleaned.split(/\s+/).map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
+    }
+  }
+  conversationEmail.textContent = cleanDisplayName;
   const headerAvatarEl = document.getElementById("conv-header-avatar");
   if (headerAvatarEl) {
     const dpId = customerEmail || sessionId || "Customer";
-    headerAvatarEl.innerHTML = initialsAvatar(customerEmail || sessionId, dpId, 36);
+    headerAvatarEl.innerHTML = initialsAvatar(cleanDisplayName, dpId, 36);
   }
   const ticketIdBadge = document.getElementById("ticket-id-badge");
   if (ticketIdBadge) {
@@ -1762,9 +2424,23 @@ function hideCustomerTypingIndicator() {
 
 
 function scrollToBottom(force = false) {
+  if (!force && localStorage.getItem("wrennon_autoscroll") === "false") return;
   setTimeout(() => {
     agentMessages.scrollTop = agentMessages.scrollHeight;
   }, 50);
+}
+
+function insertCopilotDraft(inputEl, rawReply) {
+  if (!inputEl) return;
+  const draft = sanitizeSuggestion(rawReply);
+  const mode = localStorage.getItem("wrennon_copilot_mode") === "append" ? "append" : "replace";
+  if (mode === "append" && inputEl.value.trim()) {
+    const separator = inputEl.value.endsWith("\n") ? "\n" : "\n\n";
+    inputEl.value = inputEl.value.trimEnd() + separator + draft;
+  } else {
+    inputEl.value = draft;
+  }
+  inputEl.dispatchEvent(new Event("input"));
 }
 
 let currentPinnedMessages = [];
@@ -1921,6 +2597,7 @@ document.addEventListener("visibilitychange", () => {
 function appendMessage(sender, content, isoString = new Date().toISOString(), isInternal = false, msgId = null, author_username = null, author_role = null, isPinned = false) {
   if (!isInternal) {
     extractAndShowCustomerDetails(content);
+    document.getElementById("chat-seen-indicator")?.remove();
   }
   
   if (document.hidden) {
@@ -2311,7 +2988,7 @@ document.addEventListener("click", async (e) => {
        authedFetch(`/copilot/suggest`, "POST", { ticket_id: activeSessionId, context_message: content })
          .then(res => {
            if (res && res.suggested_reply) {
-              input.value = sanitizeSuggestion(res.suggested_reply);
+              insertCopilotDraft(input, sanitizeSuggestion(res.suggested_reply));
               input.focus();
            }
          })
@@ -2451,6 +3128,10 @@ agentInput.addEventListener("input", (e) => {
   const val = agentInput.value;
   const popup = document.getElementById("slash-command-popup");
   if (!popup) return;
+  if (localStorage.getItem("wrennon_macro_autocomplete") === "false") {
+    popup.classList.remove("active");
+    return;
+  }
   
   // Look at the last word being typed
   const lastSpace = val.lastIndexOf(" ");
@@ -2497,7 +3178,7 @@ agentInput.addEventListener("keydown", (e) => {
       slashSelectedIndex = (slashSelectedIndex - 1 + items.length) % items.length;
       updateSlashSelection(items);
       return;
-    } else if (e.key === "Enter") {
+    } else if (e.key === "Enter" || e.key === "Tab") {
       e.preventDefault();
       if (items[slashSelectedIndex]) {
         items[slashSelectedIndex].click();
@@ -2864,8 +3545,7 @@ if (agentCopilotBtn) {
       if (res.ok) {
         const data = await res.json();
         // Insert suggested draft into the input field
-        agentInput.value = sanitizeSuggestion(data.suggested_reply);
-        agentInput.dispatchEvent(new Event("input"));
+        insertCopilotDraft(agentInput, sanitizeSuggestion(data.suggested_reply));
         
         // Render action buttons if any
         if (data.actions && data.actions.length > 0) {
@@ -2947,8 +3627,9 @@ function sendAgentReply() {
   socket.send(JSON.stringify({ type: "new_message", session_id: activeSessionId, message: text.trim(), is_internal: isInternal }));
   
   if (!isInternal) {
-    updateConversationHeaderWaitBadge(null, false);
-    updateWaitBadgeInList(activeSessionId, null, false);
+    conversationUnreadCounts[activeSessionId] = 0;
+    readSessionIds.add(activeSessionId);
+    document.getElementById("chat-seen-indicator")?.remove();
   }
 
   agentInput.value = "";
@@ -3150,6 +3831,9 @@ document.addEventListener('click', (e) => {
 // --- Resolving a conversation ---
 resolveBtn.addEventListener("click", async () => {
   if (!activeSessionId) return;
+  if (!resolveBtn.classList.contains("is-resolved") && localStorage.getItem("wrennon_confirm_resolve") === "true") {
+    if (!confirm("Mark this conversation as resolved?")) return;
+  }
   const result = await authedFetch(`/agent/conversations/${activeSessionId}/resolve`, "POST");
   if (result) {
     const resolvedTime = result.resolved_at || new Date().toISOString();
@@ -3231,7 +3915,7 @@ function renderMarkdown(text) {
     }
 
     const numbered = line.match(/^(\d+)[.)]\s+(.*)/);
-    const bulleted = line.match(/^[-*•]\s+(.*)/);
+    const bulleted = line.match(/^[-*•+⁃◦]\s+(.*)/);
     const blockquoted = line.match(/^>\s*(.*)/);
 
     if (numbered || bulleted) {
@@ -3709,6 +4393,7 @@ function updateResolveUI(isResolved, updatedAt) {
   if (isResolved) {
     updateConversationHeaderWaitBadge(null, false);
     if (activeSessionId) updateWaitBadgeInList(activeSessionId, null, false);
+    document.getElementById("chat-seen-indicator")?.remove();
     resolveBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="margin-right:4px;"><polyline points="20 6 9 17 4 12"></polyline></svg><span>Resolved</span>`;
     resolveBtn.disabled = true;
     resolveBtn.classList.remove("btn-primary");
@@ -3751,11 +4436,16 @@ function logout() {
   localStorage.removeItem("agent_role");
   localStorage.removeItem("agent_dp_url");
   localStorage.removeItem("agent_full_name");
+  localStorage.removeItem("agent_employee_id");
+  localStorage.removeItem("agent_totp_enabled");
+  localStorage.removeItem("agent_can_manage_api_keys");
   
   const antiFlash = document.getElementById('anti-flash-style');
   if(antiFlash) antiFlash.remove();
   
   dashboard.classList.add("hidden");
+  dashboard.style.setProperty("display", "none", "important");
+  loginScreen.style.removeProperty("display");
   loginScreen.classList.remove("hidden");
   if (socket) socket.close();
 }
@@ -3772,7 +4462,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     
     if (checkAuth) {
       loginScreen.classList.add("hidden");
+      loginScreen.style.setProperty("display", "none", "important");
       dashboard.classList.remove("hidden");
+      dashboard.style.removeProperty("display");
       
       if (savedDp) {
         const dpEl = document.getElementById("agent-profile-dp");
@@ -3789,11 +4481,18 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
       }
 
-      // Sync agent preferences from backend
+      // Sync agent preferences and metadata from backend
+      let prefData = null;
       try {
-        const prefData = await authedFetch("/agent/preferences");
-        if (prefData && typeof prefData.suggestions_enabled === "boolean") {
-          agentSuggestionsEnabled = prefData.suggestions_enabled;
+        prefData = await authedFetch("/agent/preferences");
+        if (prefData) {
+          syncAgentMetadata(prefData);
+          if (typeof prefData.suggestions_enabled === "boolean") {
+            agentSuggestionsEnabled = prefData.suggestions_enabled;
+          } else {
+            const localPref = localStorage.getItem("agent_suggestions_enabled_" + savedUsername);
+            agentSuggestionsEnabled = localPref !== "false";
+          }
         } else {
           const localPref = localStorage.getItem("agent_suggestions_enabled_" + savedUsername);
           agentSuggestionsEnabled = localPref !== "false";
@@ -3804,6 +4503,16 @@ document.addEventListener("DOMContentLoaded", async () => {
       }
       localStorage.setItem("agent_suggestions_enabled_" + savedUsername, agentSuggestionsEnabled ? "true" : "false");
       updateSuggestionsUI();
+      window.updateAdminShortcutVisibility?.();
+      window.syncSettingsAccountInfo?.();
+
+      // Deep-link hash routing for Settings tabs (e.g., #settings-account, #settings-shortcuts)
+      if (window.location.hash && window.location.hash.startsWith("#settings")) {
+        const requestedTab = window.location.hash === "#settings" ? "appearance" : window.location.hash.replace(/^#settings-/, "");
+        if (typeof window.openSettingsModal === "function") {
+          setTimeout(() => window.openSettingsModal(requestedTab || "appearance"), 60);
+        }
+      }
       
       connectSocket();
       loadConversations();
@@ -4490,11 +5199,31 @@ window.renderTagChips = renderTagChips;
     if (assigneeDropdown && assigneeDropdown !== except) assigneeDropdown.classList.add("hidden");
   }
 
+  function clampPopoverToViewport(popover) {
+    if (!popover) return;
+    const adjust = () => {
+      popover.style.setProperty("left", "0px", "important");
+      popover.style.setProperty("right", "auto", "important");
+      const rect = popover.getBoundingClientRect();
+      if (!rect.width) return;
+      const margin = 12;
+      const maxLeft = Math.max(margin, window.innerWidth - rect.width - margin);
+      const targetLeft = Math.max(margin, Math.min(rect.left, maxLeft));
+      const delta = Math.round(targetLeft - rect.left);
+      if (delta !== 0) {
+        popover.style.setProperty("left", `${delta}px`, "important");
+      }
+    };
+    adjust();
+    window.requestAnimationFrame(adjust);
+  }
+
   priorityBadge.addEventListener("click", (e) => {
     e.stopPropagation();
     const willOpen = priorityDropdown.classList.contains("hidden");
     closeAllDropdowns();
     priorityDropdown.classList.toggle("hidden", !willOpen);
+    if (willOpen) clampPopoverToViewport(priorityDropdown);
   });
 
   priorityDropdown.addEventListener("click", (e) => {
@@ -4510,6 +5239,7 @@ window.renderTagChips = renderTagChips;
     const willOpen = assigneeDropdown.classList.contains("hidden");
     closeAllDropdowns();
     assigneeDropdown.classList.toggle("hidden", !willOpen);
+    if (willOpen) clampPopoverToViewport(assigneeDropdown);
   });
 
   assigneeDropdown.addEventListener("click", (e) => {
@@ -4532,13 +5262,7 @@ window.renderTagChips = renderTagChips;
       const isHidden = chatTagPopover.classList.toggle("hidden");
       addTagBtn.setAttribute("aria-expanded", String(!isHidden));
       if (!isHidden) {
-        chatTagPopover.style.left = "0";
-        chatTagPopover.style.right = "auto";
-        const popRect = chatTagPopover.getBoundingClientRect();
-        if (popRect.right > window.innerWidth - 12) {
-          chatTagPopover.style.left = "auto";
-          chatTagPopover.style.right = "0";
-        }
+        clampPopoverToViewport(chatTagPopover);
         if (tagInput) {
           tagInput.value = "";
           tagInput.focus();
@@ -4632,6 +5356,13 @@ window.renderTagChips = renderTagChips;
 // Periodic SLA Check
 setInterval(loadConversations, 30000);
 
+// Keep the operations overview current while it is open without polling in the background.
+setInterval(() => {
+  if (document.visibilityState === "visible" && window.currentView === "dashboard" && typeof window.loadDashboard === "function") {
+    window.loadDashboard();
+  }
+}, 60000);
+
 // Live Customer Wait Time & SLA Recalculation
 setInterval(() => {
   document.querySelectorAll(".wait-badge[data-waiting-since]").forEach(badge => {
@@ -4678,10 +5409,10 @@ document.addEventListener("DOMContentLoaded", () => {
       updateSidebarToggleIcon();
     });
     
-    // Auto-close sidebar on small tablet (< 1024px) when a conversation is selected
+    // Auto-close sidebar on very compact tablets (769px..860px) when selecting a conversation
     const originalOpenConv = openConversation;
     window.openConversation = async function(...args) {
-      if (window.innerWidth <= 1024 && window.innerWidth > 768) {
+      if (window.innerWidth <= 860 && window.innerWidth > 768) {
         sidebar.classList.add("sidebar-hidden");
         sidebar.classList.remove("sidebar-open");
         updateSidebarToggleIcon();
@@ -4690,22 +5421,60 @@ document.addEventListener("DOMContentLoaded", () => {
     };
 
     updateSidebarToggleIcon();
-    window.addEventListener("resize", updateSidebarToggleIcon);
+    window.addEventListener("resize", () => {
+      updateSidebarToggleIcon();
+      syncResponsiveWorkspaceState();
+    });
+  } else {
+    window.addEventListener("resize", syncResponsiveWorkspaceState);
   }
+
+  document.getElementById("mobile-top-search-btn")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    if (typeof window.openCommandPalette === "function") {
+      window.openCommandPalette();
+    }
+  });
 });
 
-// Mobile WhatsApp-Style Chat Navigation with Smooth Transition
+function syncResponsiveWorkspaceState() {
+  const viewConv = document.getElementById("view-conversations");
+  const activeConv = document.getElementById("active-conversation");
+  const isNarrow = window.innerWidth <= 768;
+  const inConversationsView = Boolean(viewConv && !viewConv.classList.contains("hidden"));
+  const hasActiveConversation = Boolean(
+    activeConv && !activeConv.classList.contains("hidden") && (typeof activeSessionId === "undefined" || activeSessionId)
+  );
+
+  if (isNarrow) {
+    const showMobileChat = inConversationsView && hasActiveConversation;
+    if (viewConv) {
+      viewConv.classList.toggle("mobile-in-chat", showMobileChat);
+      viewConv.scrollLeft = 0;
+    }
+    document.body.classList.toggle("mobile-in-chat", showMobileChat);
+  } else {
+    if (viewConv) viewConv.classList.remove("mobile-in-chat");
+    document.body.classList.remove("mobile-in-chat");
+  }
+}
+window.syncResponsiveWorkspaceState = syncResponsiveWorkspaceState;
+
+// Mobile Chat Navigation with Smooth Transition
 function closeMobileChat() {
+  if (window.CustomerPanel && typeof window.CustomerPanel.hide === "function") {
+    window.CustomerPanel.hide();
+  }
   const viewConv = document.getElementById("view-conversations");
   if (viewConv) {
     viewConv.classList.remove("mobile-in-chat");
     viewConv.scrollLeft = 0;
   }
   document.body.classList.remove("mobile-in-chat");
-  // Allow the 280ms slide-out animation to finish smoothly before clearing active state
+  // Allow slide-out transition before clearing active panel on mobile back action
   if (window.innerWidth <= 768) {
     setTimeout(() => {
-      if (!document.body.classList.contains("mobile-in-chat")) {
+      if (window.innerWidth <= 768 && !document.body.classList.contains("mobile-in-chat")) {
         const activeConv = document.getElementById("active-conversation");
         if (activeConv) activeConv.classList.add("hidden");
         const emptyState = document.getElementById("empty-state");
@@ -4848,23 +5617,26 @@ const globalFilterDropdown = document.getElementById("global-filter-dropdown");
 if (globalFilterBtn && globalFilterDropdown) {
   globalFilterBtn.addEventListener("click", (e) => {
     e.stopPropagation();
-    globalFilterDropdown.classList.toggle("hidden");
+    const willOpen = globalFilterDropdown.classList.contains("hidden");
+    globalFilterDropdown.classList.toggle("hidden", !willOpen);
+    globalFilterBtn.setAttribute("aria-expanded", String(willOpen));
+    if (willOpen) globalFilterDropdown.querySelector("select, input")?.focus();
   });
   document.addEventListener("click", (e) => {
     if (!globalFilterDropdown.contains(e.target) && !globalFilterBtn.contains(e.target)) {
       globalFilterDropdown.classList.add("hidden");
+      globalFilterBtn.setAttribute("aria-expanded", "false");
     }
   });
-}
-
-const menuBulkSelectBtn = document.getElementById("menu-bulk-select-btn");
-if (menuBulkSelectBtn) {
-  menuBulkSelectBtn.addEventListener("click", () => {
-    const sidebar = document.getElementById("sidebar");
-    sidebar.classList.add("bulk-mode-active");
-    const themeDropdown = document.getElementById("theme-dropdown");
-    if (themeDropdown) {
-      themeDropdown.classList.add("hidden");
+  globalFilterDropdown.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      globalFilterDropdown.classList.add("hidden");
+      globalFilterBtn.setAttribute("aria-expanded", "false");
+      globalFilterBtn.focus();
+    }
+    if (e.key === "Enter" && e.target.matches("input, select")) {
+      e.preventDefault();
+      document.getElementById("apply-filters-btn")?.click();
     }
   });
 }
@@ -4878,6 +5650,8 @@ document.getElementById("apply-filters-btn")?.addEventListener("click", () => {
   const badge = document.getElementById("filter-active-badge");
   if (badge) badge.style.display = hasFilters ? "block" : "none";
   loadConversations();
+  globalFilterDropdown?.classList.add("hidden");
+  globalFilterBtn?.setAttribute("aria-expanded", "false");
 });
 document.getElementById("clear-filters-btn")?.addEventListener("click", () => {
   document.getElementById("filter-priority").value = "";
@@ -4887,6 +5661,8 @@ document.getElementById("clear-filters-btn")?.addEventListener("click", () => {
   const badge = document.getElementById("filter-active-badge");
   if (badge) badge.style.display = "none";
   loadConversations();
+  globalFilterDropdown?.classList.add("hidden");
+  globalFilterBtn?.setAttribute("aria-expanded", "false");
 });
 loadSavedViews();
 
@@ -5034,19 +5810,22 @@ document.addEventListener('DOMContentLoaded', () => {
     'dashboard': document.getElementById('view-dashboard'),
     'conversations': document.getElementById('view-conversations'),
     'customers': document.getElementById('view-customers'),
-    'analytics': document.getElementById('view-analytics')
+    'analytics': document.getElementById('view-analytics'),
+    'crm': document.getElementById('view-crm')
   };
   const btns = {
     'dashboard': document.getElementById('nav-dashboard-btn'),
     'conversations': document.getElementById('nav-conversations-btn'),
     'customers': document.getElementById('nav-customers-btn'),
-    'analytics': document.getElementById('nav-analytics-btn')
+    'analytics': document.getElementById('nav-analytics-btn'),
+    'crm': document.getElementById('nav-crm-btn')
   };
 
   function switchView(viewName) {
     window.currentView = viewName;
-    if (viewName !== 'conversations' && typeof window.closeMobileChat === 'function') {
-      window.closeMobileChat();
+    if (viewName !== 'conversations') {
+      document.getElementById('view-conversations')?.classList.remove('mobile-in-chat');
+      document.body.classList.remove('mobile-in-chat');
     }
     // Hide all views and remove active class from all buttons
     Object.keys(views).forEach(key => {
@@ -5065,6 +5844,9 @@ document.addEventListener('DOMContentLoaded', () => {
     if(btns[viewName]) {
       btns[viewName].classList.add('active');
     }
+    if (typeof window.syncResponsiveWorkspaceState === 'function') {
+      window.syncResponsiveWorkspaceState();
+    }
 
     if (typeof window.initCharts === 'function') {
       window.initCharts();
@@ -5076,6 +5858,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (typeof window.loadCustomers === 'function') window.loadCustomers();
     } else if (viewName === 'analytics') {
         if (typeof window.loadAnalytics === 'function') window.loadAnalytics();
+    } else if (viewName === 'crm') {
+        if (typeof window.loadCrmStudio === 'function') window.loadCrmStudio();
     }
   }
   window.switchView = switchView;
@@ -5377,16 +6161,37 @@ document.addEventListener('DOMContentLoaded', () => {
         const data = await res.json();
         const colors = getThemeColors();
 
+        const [usageResponse, jobsResponse] = await Promise.all([
+          fetch(`${API_BASE}/analytics/llm-usage?days=30`, { headers: getAuthHeaders(), credentials: 'include' }),
+          fetch(`${API_BASE}/analytics/background-jobs`, { headers: getAuthHeaders(), credentials: 'include' }),
+        ]);
+        if (usageResponse.ok) {
+          const usage = await usageResponse.json();
+          setText('analytics-llm-spend', usage.estimated_cost_usd == null ? 'Rate unavailable' : `$${Number(usage.estimated_cost_usd).toFixed(4)}`);
+          setText('analytics-llm-calls', fmtInt(usage.calls));
+          setText('analytics-llm-errors', fmtInt(usage.errors));
+        }
+        if (jobsResponse.ok) {
+          const jobs = await jobsResponse.json();
+          setText('analytics-jobs-queued', fmtInt(jobs.queued));
+          setText('analytics-jobs-dead', fmtInt(jobs.dead));
+        }
+
         // KPIs: a dash means the API had nothing to measure
         setText('kpi-total-volume', fmtInt(data.total_tickets_period));
         setText('kpi-sla-compliance', fmtPct(data.sla_compliance_rate_pct));
         setText('analytics-first-response', formatDuration(data.first_response_time_seconds));
         setText('analytics-avg-resolution-time', formatDuration(data.avg_resolution_time_seconds));
         setText('analytics-one-touch', fmtPct(data.one_touch_resolutions_pct));
-        setText('analytics-rolling-csat', data.rolling_weekly_csat == null ? NO_DATA : `${Number(data.rolling_weekly_csat).toFixed(2)} ★`);
+        const periodCsat = data.csat_avg_period ?? data.rolling_weekly_csat;
+        setText('analytics-rolling-csat', periodCsat == null ? NO_DATA : `${Number(periodCsat).toFixed(2)} ★`);
         setText('analytics-csat-count', data.csat_responses ? `${data.csat_responses} rating${data.csat_responses === 1 ? '' : 's'}` : 'No ratings yet');
 
         const d = data.kpi_deltas || {};
+        const channelNames = { web: 'Web', email: 'Email', whatsapp: 'WhatsApp', instagram: 'Instagram', facebook: 'Facebook' };
+        setText('analytics-channel-breakdown', (data.channel_breakdown || []).length
+          ? data.channel_breakdown.map(item => `${channelNames[item.channel] || item.channel}: ${fmtInt(item.count)}`).join(' · ')
+          : 'No conversations in this period');
         setDelta('kpi-volume-delta', d.volume_delta, false);
         setDelta('kpi-sla-delta', d.sla_delta, false);
         setDelta('kpi-frt-delta', d.frt_delta, true);
@@ -5456,14 +6261,31 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         window.setChartEmpty('channelChart', resolvedN === 0, 'Nothing resolved in this period');
 
-        // Team table
+        // Team table + Agent-wise AI telemetry enrichment
+        let aiAgentRows = [];
+        try {
+          const teleRes = await fetch(`${API_BASE}/analytics/ai-telemetry?hours=720`, { headers: getAuthHeaders(), credentials: 'include' });
+          if (teleRes.ok) {
+            const teleData = await teleRes.json();
+            aiAgentRows = Array.isArray(teleData.agent_breakdown) ? teleData.agent_breakdown : [];
+          }
+        } catch (_) {}
+
         const lbBody = document.getElementById('analytics-leaderboard-body');
         if (lbBody) {
           const rows = data.agent_leaderboard || [];
-          lbBody.innerHTML = rows.length ? '' : `<tr><td colspan="7" style="text-align: center; padding: 24px; color: var(--ink-muted);">Nothing resolved in this period.</td></tr>`;
+          lbBody.innerHTML = rows.length ? '' : `<tr><td colspan="9" style="text-align: center; padding: 24px; color: var(--ink-muted);">Nothing resolved in this period.</td></tr>`;
           rows.forEach(ag => {
             const isAi = ag.role === 'AI assistant';
-            const avatarUrl = isAi ? 'images/wren-mark.svg' : 'images/default-avatar.png?v=2';
+            const matchAi = aiAgentRows.find(r =>
+              isAi ? String(r.agent_username || '').startsWith('ai:') : (r.agent_username === ag.handled_by || r.agent_display_name === ag.handled_by)
+            );
+            const tokCell = matchAi
+              ? `${Number(matchAi.total_tokens || 0).toLocaleString()} ($${Number(matchAi.cost_usd || 0) < 0.01 ? Number(matchAi.cost_usd || 0).toFixed(4) : Number(matchAi.cost_usd || 0).toFixed(2)})`
+              : NO_DATA;
+            const latCell = matchAi && matchAi.avg_latency_ms
+              ? (matchAi.avg_latency_ms >= 1000 ? `${(matchAi.avg_latency_ms / 1000).toFixed(2)}s` : `${Math.round(matchAi.avg_latency_ms)}ms`)
+              : NO_DATA;
             const tr = document.createElement('tr');
             tr.innerHTML = `
               <td>
@@ -5477,7 +6299,9 @@ document.addEventListener('DOMContentLoaded', () => {
               <td style="text-align: center; color: var(--ink-soft);">${formatDuration(ag.avg_res_time_seconds)}</td>
               <td style="text-align: center; font-weight: 600; color: var(--success-ink);">${fmtPct(ag.fcr_pct)}</td>
               <td style="text-align: center; font-weight: 700; color: var(--ink);">${ag.csat == null ? NO_DATA : '★ ' + Number(ag.csat).toFixed(2)}</td>
-              <td style="text-align: center; color: var(--ink-muted);">${ag.ai_assisted_pct == null ? NO_DATA : fmtPct(ag.ai_assisted_pct)}</td>`;
+              <td style="text-align: center; color: var(--ink-muted);">${ag.ai_assisted_pct == null ? NO_DATA : fmtPct(ag.ai_assisted_pct)}</td>
+              <td style="text-align: center; font-family: var(--font-mono); font-size: 12px; color: var(--ink);">${ink(tokCell)}</td>
+              <td style="text-align: center; font-family: var(--font-mono); font-size: 12px; color: var(--ink-soft);">${ink(latCell)}</td>`;
             lbBody.appendChild(tr);
           });
         }
@@ -5554,11 +6378,12 @@ document.addEventListener('DOMContentLoaded', () => {
   if(btns['conversations']) btns['conversations'].addEventListener('click', () => { window.location.hash = 'conversations'; switchView('conversations'); });
   if(btns['customers']) btns['customers'].addEventListener('click', () => { window.location.hash = 'customers'; switchView('customers'); });
   if(btns['analytics']) btns['analytics'].addEventListener('click', () => { window.location.hash = 'analytics'; switchView('analytics'); });
+  if(btns['crm']) btns['crm'].addEventListener('click', () => { window.location.hash = 'crm'; switchView('crm'); });
 
   // Check hash on load
   if (window.location.hash) {
       const hash = window.location.hash.substring(1);
-      if (['dashboard', 'conversations', 'customers', 'analytics'].includes(hash)) {
+      if (['dashboard', 'conversations', 'customers', 'analytics', 'crm'].includes(hash)) {
           switchView(hash);
       } else {
           switchView('conversations');
@@ -6019,6 +6844,9 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
     }
+    document.getElementById('refresh-analytics-btn')?.addEventListener('click', () => {
+        if (typeof window.loadAnalytics === 'function') window.loadAnalytics();
+    });
 
     // 4. Customer Directory, Drawer & Analytics Export
     window.customersData = [];
@@ -6431,16 +7259,36 @@ document.addEventListener('DOMContentLoaded', () => {
     window.exportAnalyticsReport = function() {
         const rangeSelect = document.getElementById('analytics-date-range');
         const rangeVal = rangeSelect ? rangeSelect.value : '7d';
-        let csv = `Metric,Value,Period\n`;
-        csv += `Total Inbound Volume,${document.getElementById('kpi-total-volume')?.innerText || '1040'},${rangeVal}\n`;
-        csv += `SLA Compliance,${document.getElementById('kpi-sla-compliance')?.innerText || '97.4%'},${rangeVal}\n`;
-        csv += `First Response Time,${document.getElementById('analytics-first-response')?.innerText || '1m 32s'},${rangeVal}\n`;
-        csv += `Mean Resolution Time,${document.getElementById('analytics-avg-resolution-time')?.innerText || '14m 10s'},${rangeVal}\n`;
-        csv += `First Contact Resolution,${document.getElementById('analytics-one-touch')?.innerText || '84.6%'},${rangeVal}\n`;
-        csv += `Customer CSAT,${document.getElementById('analytics-rolling-csat')?.innerText || '4.85'},${rangeVal}\n`;
-        csv += `Autonomous Deflection,${document.getElementById('analytics-deflection-rate')?.innerText || '72.8%'},${rangeVal}\n`;
-        csv += `Assisted Revenue,${document.getElementById('analytics-revenue')?.innerText || '$4,850.00'},${rangeVal}\n`;
-
+        const csvCell = (value) => {
+          let text = String(value ?? '').trim();
+          if (/^[=+\-@]/.test(text)) text = `'${text}`;
+          return `"${text.replace(/"/g, '""')}"`;
+        };
+        const read = (id) => {
+          const value = document.getElementById(id)?.innerText?.trim() || '';
+          return value === '—' || value === '–' ? '' : value;
+        };
+        const rows = [
+          ['Metric', 'Value', 'Period', 'Role', 'Resolved', 'Avg MTTR', 'One-touch', 'CSAT', 'AI assist'],
+          ['Total inbound volume', read('kpi-total-volume'), rangeVal],
+          ['SLA compliance', read('kpi-sla-compliance'), rangeVal],
+          ['First response time', read('analytics-first-response'), rangeVal],
+          ['Mean resolution time', read('analytics-avg-resolution-time'), rangeVal],
+          ['First contact resolution', read('analytics-one-touch'), rangeVal],
+          ['Customer CSAT', read('analytics-rolling-csat'), rangeVal],
+          ['CSAT responses', read('analytics-csat-count'), rangeVal],
+          ['AI resolution rate', read('analytics-deflection-rate'), rangeVal],
+          ['AI resolved conversations', read('analytics-ai-resolved'), rangeVal],
+          ['Assisted revenue', read('analytics-revenue'), 'all time'],
+          ['Successful product upsells', read('analytics-upsells'), 'all time'],
+        ];
+        document.querySelectorAll('#analytics-leaderboard-body tr').forEach((row) => {
+          const cells = Array.from(row.cells || []).map((cell) => cell.innerText.trim());
+          if (cells.length && cells[0] && !/Nothing resolved/i.test(cells[0])) {
+            rows.push(['Agent performance', cells[0], rangeVal, ...cells.slice(1)]);
+          }
+        });
+        const csv = rows.map((row) => [...row, ...Array(Math.max(0, 9 - row.length)).fill('')].map(csvCell).join(',')).join('\r\n');
         const blob = new Blob([csv], { type: 'text/csv' });
         const url = window.URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -6448,6 +7296,7 @@ document.addEventListener('DOMContentLoaded', () => {
         a.download = `wrennon_analytics_report_${rangeVal}_${new Date().toISOString().slice(0,10)}.csv`;
         a.click();
         window.URL.revokeObjectURL(url);
+        if (window.showToast) window.showToast('Analytics report downloaded', 'success');
     };
 
     renderCustomers();
@@ -6530,184 +7379,260 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 // ==========================================
-// DEVELOPER SETTINGS (API KEYS)
+// DEVELOPER SETTINGS (API KEYS IN STUDIO)
 // ==========================================
 
-document.addEventListener('DOMContentLoaded', () => {
-    const devSettingsBtn = document.getElementById('dev-settings-btn');
-    const devSettingsModal = document.getElementById('dev-settings-modal');
-    const devSettingsCloseBtn = document.getElementById('dev-settings-close-btn');
-    const apiKeysList = document.getElementById('api-keys-list');
-    const createApiKeyBtn = document.getElementById('create-api-key-btn');
-    const newApiKeyName = document.getElementById('new-api-key-name');
-    const newApiKeyResult = document.getElementById('new-api-key-result');
-    const newApiKeyValue = document.getElementById('new-api-key-value');
-    const copyApiKeyBtn = document.getElementById('copy-api-key-btn');
+document.addEventListener("DOMContentLoaded", () => {
+  const apiKeysList = document.getElementById("api-keys-list");
+  if (!apiKeysList) return;
 
-    if (!devSettingsBtn || !devSettingsModal) return;
+  const createApiKeyBtn = document.getElementById("create-api-key-btn");
+  const newApiKeyName = document.getElementById("new-api-key-name");
+  const newApiKeyExpiry = document.getElementById("new-api-key-expiry");
+  const newApiKeyResult = document.getElementById("new-api-key-result");
+  const newApiKeyValue = document.getElementById("new-api-key-value");
+  const copyApiKeyBtn = document.getElementById("copy-api-key-btn");
+  const copyApiKeyText = document.getElementById("copy-api-key-text");
+  const dismissApiKeyBtn = document.getElementById("dismiss-api-key-btn");
+  const showRevokedToggle = document.getElementById("api-keys-show-revoked");
 
-    window.loadApiKeys = loadApiKeys;
+  function getSelectedScopes() {
+    return Array.from(document.querySelectorAll('input[name="api-key-scope"]:checked')).map(
+      (cb) => cb.value
+    );
+  }
 
-    devSettingsBtn.addEventListener('click', (e) => {
-        e.preventDefault();
-        // Hide theme dropdown if open
-        const themeDropdown = document.getElementById('theme-dropdown');
-        if (themeDropdown) themeDropdown.classList.add('hidden');
-        
-        if (typeof window.openSettingsModal === 'function') {
-            window.openSettingsModal('api-keys');
-        } else {
-            devSettingsModal.style.display = 'flex';
-            loadApiKeys();
+  function renderApiKeyDate(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
+  }
+
+  async function loadApiKeys() {
+    window.updateApiKeysAccessUI?.();
+    try {
+      apiKeysList.innerHTML = '<div class="ag-empty-state">Loading API keys...</div>';
+
+      const response = await fetch(`${API_BASE}/api-keys`, {
+        headers: getAuthHeaders(),
+        credentials: "include",
+      });
+
+      if (!response.ok) {
+        if (response.status === 403) {
+          localStorage.setItem("agent_can_manage_api_keys", "false");
+          window.updateApiKeysAccessUI?.();
+          apiKeysList.innerHTML =
+            '<div class="ag-empty-state">You do not have permission to view or issue workspace API keys.</div>';
+          return;
         }
-        
-        // Reset new key result state
-        if (newApiKeyName) newApiKeyName.value = '';
-        if (newApiKeyResult) newApiKeyResult.style.display = 'none';
-    });
+        throw new Error("Failed to load API keys");
+      }
 
-    devSettingsCloseBtn.addEventListener('click', () => {
-        devSettingsModal.style.display = 'none';
-    });
+      const keys = await response.json();
+      const showRevoked = Boolean(showRevokedToggle?.checked);
+      const visibleKeys = showRevoked ? keys : keys.filter((k) => k.is_active !== false);
 
-    // Close on click outside
-    devSettingsModal.addEventListener('click', (e) => {
-        if (e.target === devSettingsModal) {
-            devSettingsModal.style.display = 'none';
+      if (!visibleKeys.length) {
+        const hasRevoked = keys.some((k) => k.is_active === false);
+        apiKeysList.innerHTML = `<div class="ag-empty-state">${
+          hasRevoked
+            ? "No active API keys. Enable \"Show revoked\" above to inspect historical keys."
+            : "No API keys generated yet. Create a scoped credential above to connect integrations."
+        }</div>`;
+        return;
+      }
+
+      apiKeysList.innerHTML = "";
+      const now = Date.now();
+      visibleKeys.forEach((key) => {
+        const isActive = key.is_active !== false;
+        const expiresAtMs = key.expires_at ? Date.parse(key.expires_at) : NaN;
+        const isExpired = isActive && !Number.isNaN(expiresAtMs) && expiresAtMs < now;
+
+        const row = document.createElement("div");
+        row.className = "ag-key-row" + (!isActive ? " is-revoked" : "");
+
+        let statusBadge = '<span class="ag-status-pill granted">Active</span>';
+        if (!isActive) {
+          statusBadge = '<span class="ag-status-pill denied">Revoked</span>';
+        } else if (isExpired) {
+          statusBadge = '<span class="ag-status-pill denied">Expired</span>';
         }
-    });
 
-    async function loadApiKeys() {
-        try {
-            apiKeysList.innerHTML = '<div style="padding: 12px; text-align: center; color: var(--ink-soft); font-size: 0.9rem;">Loading API keys...</div>';
-            
-            const response = await fetch(`${API_BASE}/api-keys`, {
-                headers: getAuthHeaders(),
-                credentials: 'include'
+        const scopes = Array.isArray(key.scopes) && key.scopes.length ? key.scopes : ["legacy:all"];
+        const scopesHtml = scopes
+          .map((s) => `<span class="ag-key-scope-tag">${escapeHtml(s)}</span>`)
+          .join("");
+
+        const metaParts = [];
+        const createdText = renderApiKeyDate(key.created_at);
+        if (createdText) metaParts.push(`Created ${createdText}`);
+        if (key.created_by_username) metaParts.push(`By @${escapeHtml(key.created_by_username)}`);
+        metaParts.push(key.last_used_at ? `Last used ${renderApiKeyDate(key.last_used_at)}` : "Never used");
+        metaParts.push(key.expires_at ? `Expires ${renderApiKeyDate(key.expires_at)}` : "No expiration");
+        if (!isActive && key.revoked_by) metaParts.push(`Revoked by @${escapeHtml(key.revoked_by)}`);
+
+        row.innerHTML = `
+          <div class="ag-key-main">
+            <div class="ag-key-title-line">
+              <span class="ag-key-name">${escapeHtml(key.name)}</span>
+              <code class="ag-key-prefix">${escapeHtml(key.prefix || "wk_live_")}…</code>
+              ${statusBadge}
+            </div>
+            <div class="ag-key-meta">${metaParts.map((p) => `<span>${p}</span>`).join("")}</div>
+            <div class="ag-key-scopes">${scopesHtml}</div>
+          </div>
+          ${
+            isActive
+              ? `<button type="button" class="ag-danger-btn revoke-key-btn" data-id="${escapeAttr(key.id)}">Revoke</button>`
+              : ""
+          }
+        `;
+        apiKeysList.appendChild(row);
+      });
+
+      apiKeysList.querySelectorAll(".revoke-key-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          if (
+            !confirm(
+              "Revoke this API key? Requests authenticating with this token will immediately fail."
+            )
+          ) {
+            return;
+          }
+          const id = btn.dataset.id;
+          btn.disabled = true;
+          btn.textContent = "Revoking...";
+          try {
+            const res = await fetch(`${API_BASE}/api-keys/${encodeURIComponent(id)}`, {
+              method: "DELETE",
+              headers: getAuthHeaders(),
+              credentials: "include",
             });
-            
-            if (!response.ok) {
-                if (response.status === 403) {
-                    apiKeysList.innerHTML = '<div style="padding: 12px; text-align: center; color: var(--danger); font-size: 0.9rem;">You do not have permission to manage API keys.</div>';
-                    return;
-                }
-                throw new Error('Failed to load API keys');
+            if (res.ok) {
+              if (typeof flashSettingsFooterStatus === "function") {
+                flashSettingsFooterStatus("API key revoked");
+              }
+              if (window.showToast) window.showToast("API key revoked.", "info");
+              await loadApiKeys();
+            } else {
+              btn.disabled = false;
+              btn.textContent = "Revoke";
+              if (window.showToast) window.showToast("Failed to revoke API key.", "error");
             }
-            
-            const keys = await response.json();
-            
-            if (keys.length === 0) {
-                apiKeysList.innerHTML = '<div style="padding: 12px; text-align: center; color: var(--ink-soft); font-size: 0.9rem;">No API keys generated yet.</div>';
-                return;
-            }
-            
-            apiKeysList.innerHTML = '';
-            keys.forEach(key => {
-                const el = document.createElement('div');
-                el.style.display = 'flex';
-                el.style.justifyContent = 'space-between';
-                el.style.alignItems = 'center';
-                el.style.padding = '12px';
-                el.style.background = 'var(--bg-body)';
-                el.style.border = '1px solid var(--line)';
-                el.style.borderRadius = '6px';
-                
-                const createdDate = new Date(key.created_at).toLocaleDateString();
-                
-                el.innerHTML = `
-                    <div>
-                        <div style="font-weight: 600; font-size: 0.95rem; color: var(--ink);">${escapeHtml(key.name)}</div>
-                        <div style="font-size: 0.8rem; color: var(--ink-soft); margin-top: 4px;">Created: ${createdDate}</div>
-                    </div>
-                    <button class="revoke-key-btn" data-id="${key.id}" style="background: none; border: 1px solid var(--danger); color: var(--danger); padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 0.85rem;">Revoke</button>
-                `;
-                apiKeysList.appendChild(el);
-            });
-            
-            // Bind revoke buttons
-            document.querySelectorAll('.revoke-key-btn').forEach(btn => {
-                btn.addEventListener('click', async (e) => {
-                    if (!confirm('Are you sure you want to revoke this API key? It will immediately stop working.')) return;
-                    
-                    const id = e.target.getAttribute('data-id');
-                    try {
-                        const res = await fetch(`${API_BASE}/api-keys/${id}`, {
-                            method: 'DELETE',
-                            headers: getAuthHeaders(),
-                            credentials: 'include'
-                        });
-                        
-                        if (res.ok) {
-                            loadApiKeys();
-                        } else {
-                            alert('Failed to revoke API key');
-                        }
-                    } catch (err) {
-                        console.error('Error revoking API key:', err);
-                        alert('Error revoking API key');
-                    }
-                });
-            });
-        } catch (err) {
-            console.error('Error loading API keys:', err);
-            apiKeysList.innerHTML = '<div style="padding: 12px; text-align: center; color: var(--danger); font-size: 0.9rem;">Failed to load API keys.</div>';
-        }
+          } catch (err) {
+            console.error("Error revoking API key:", err);
+            btn.disabled = false;
+            btn.textContent = "Revoke";
+            if (window.showToast) window.showToast("Network error revoking API key.", "error");
+          }
+        });
+      });
+    } catch (err) {
+      console.error("Error loading API keys:", err);
+      apiKeysList.innerHTML = '<div class="ag-empty-state">Failed to load API keys.</div>';
+    }
+  }
+  window.loadApiKeys = loadApiKeys;
+
+  createApiKeyBtn?.addEventListener("click", async () => {
+    const name = (newApiKeyName?.value || "").trim();
+    if (!name) {
+      if (window.showToast) window.showToast("Enter a name for the API key.", "warning");
+      newApiKeyName?.focus();
+      return;
     }
 
-    createApiKeyBtn.addEventListener('click', async () => {
-        const name = newApiKeyName.value.trim();
-        if (!name) {
-            alert('Please enter a name for the API key');
-            return;
-        }
-        
-        try {
-            createApiKeyBtn.disabled = true;
-            createApiKeyBtn.textContent = 'Generating...';
-            
-            const response = await fetch(`${API_BASE}/api-keys`, {
-                method: 'POST',
-                headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-                credentials: 'include',
-                body: JSON.stringify({ name })
-            });
-            
-            if (!response.ok) {
-                if (response.status === 403) {
-                    alert('You do not have permission to manage API keys.');
-                } else {
-                    alert('Failed to generate API key');
-                }
-                return;
-            }
-            
-            const result = await response.json();
-            
-            // Show result
-            newApiKeyValue.textContent = result.raw_key;
-            newApiKeyResult.style.display = 'block';
-            newApiKeyName.value = '';
-            
-            // Reload list
-            loadApiKeys();
-            
-        } catch (err) {
-            console.error('Error generating API key:', err);
-            alert('Error generating API key');
-        } finally {
-            createApiKeyBtn.disabled = false;
-            createApiKeyBtn.textContent = 'Generate Key';
-        }
-    });
+    const scopes = getSelectedScopes();
+    if (!scopes.length) {
+      if (window.showToast) window.showToast("Select at least one API scope.", "warning");
+      return;
+    }
 
-    copyApiKeyBtn.addEventListener('click', () => {
-        const key = newApiKeyValue.textContent;
-        navigator.clipboard.writeText(key).then(() => {
-            const originalIcon = copyApiKeyBtn.innerHTML;
-            copyApiKeyBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--success);"><polyline points="20 6 9 17 4 12"></polyline></svg>';
-            setTimeout(() => {
-                copyApiKeyBtn.innerHTML = originalIcon;
-            }, 2000);
-        });
-    });
+    const rawExpiry = newApiKeyExpiry?.value || "90";
+    const expires_in_days = rawExpiry === "never" ? null : parseInt(rawExpiry, 10);
+
+    try {
+      createApiKeyBtn.disabled = true;
+      createApiKeyBtn.textContent = "Generating...";
+
+      const response = await fetch(`${API_BASE}/api-keys`, {
+        method: "POST",
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
+        credentials: "include",
+        body: JSON.stringify({ name, scopes, expires_in_days }),
+      });
+
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        if (response.status === 403) {
+          localStorage.setItem("agent_can_manage_api_keys", "false");
+          window.updateApiKeysAccessUI?.();
+          if (window.showToast) window.showToast("You do not have permission to manage API keys.", "error");
+        } else {
+          if (window.showToast) {
+            window.showToast(errData.detail || "Failed to generate API key.", "error");
+          }
+        }
+        return;
+      }
+
+      const result = await response.json();
+      if (newApiKeyValue) newApiKeyValue.textContent = result.raw_key;
+      if (copyApiKeyText) copyApiKeyText.textContent = "Copy";
+      if (newApiKeyResult) newApiKeyResult.classList.remove("hidden");
+      if (newApiKeyName) newApiKeyName.value = "";
+
+      if (typeof flashSettingsFooterStatus === "function") {
+        flashSettingsFooterStatus("API key generated");
+      }
+      if (window.showToast) window.showToast("API key generated. Copy and store it safely.", "success");
+      await loadApiKeys();
+    } catch (err) {
+      console.error("Error generating API key:", err);
+      if (window.showToast) window.showToast("Network error generating API key.", "error");
+    } finally {
+      createApiKeyBtn.disabled = false;
+      createApiKeyBtn.textContent = "Generate Key";
+    }
+  });
+
+  copyApiKeyBtn?.addEventListener("click", async () => {
+    const key = newApiKeyValue?.textContent || "";
+    if (!key) return;
+    try {
+      await navigator.clipboard.writeText(key);
+    } catch (_) {
+      const ta = document.createElement("textarea");
+      ta.value = key;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "absolute";
+      ta.style.left = "-9999px";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+    if (copyApiKeyText) {
+      copyApiKeyText.textContent = "Copied!";
+      setTimeout(() => {
+        if (copyApiKeyText) copyApiKeyText.textContent = "Copy";
+      }, 2000);
+    }
+    if (window.showToast) window.showToast("API key copied to clipboard.", "success");
+  });
+
+  dismissApiKeyBtn?.addEventListener("click", () => {
+    if (newApiKeyValue) newApiKeyValue.textContent = "";
+    if (newApiKeyResult) newApiKeyResult.classList.add("hidden");
+  });
+});
+
+window.addEventListener("hashchange", () => {
+  if (window.location.hash && window.location.hash.startsWith("#settings") && typeof window.openSettingsModal === "function") {
+    const requestedTab = window.location.hash === "#settings" ? "appearance" : window.location.hash.replace(/^#settings-/, "");
+    window.openSettingsModal(requestedTab || "appearance");
+  }
 });

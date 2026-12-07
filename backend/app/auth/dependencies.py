@@ -18,7 +18,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from app.db.models import ApiKey
 import datetime
 from app.db.session import get_db
-from app.db.tenancy import bind_session
+from app.db.tenancy import bind_session, canonical_tenant_id, tenant_allowed_for_install
 from app.services import ratelimit
 from app.db.models import Agent
 
@@ -72,6 +72,9 @@ async def get_current_agent(request: Request, db: Session = Depends(get_db)) -> 
     agent = db.query(Agent).filter_by(username=username).first()
     if agent is None:
         raise HTTPException(status_code=401, detail="Agent not found")
+
+    if not tenant_allowed_for_install(agent.tenant_id):
+        raise HTTPException(status_code=403, detail="This account belongs to an inactive merchant.")
         
     # Check for token revocation (password change, or an explicit
     # revoke-all-sessions bump) via the token_version counter.
@@ -81,7 +84,7 @@ async def get_current_agent(request: Request, db: Session = Depends(get_db)) -> 
     # Bind the tenant for this request: the ORM filters every query by it and helper
     # sessions / background tasks spawned from here inherit it. This dependency is
     # async so the ContextVar set here is visible to the (sync) endpoint that follows.
-    bind_session(db, agent.tenant_id)
+    bind_session(db, canonical_tenant_id(agent.tenant_id))
     return agent
 
 
@@ -143,7 +146,9 @@ async def get_api_key(
             if last is None or (now - last).total_seconds() > 60:   # not one write per request
                 key.last_used_at = now
                 db.commit()
-            bind_session(db, key.tenant_id)   # a key only ever sees its own tenant's data
+            if not tenant_allowed_for_install(key.tenant_id):
+                raise HTTPException(status_code=403, detail="This API key belongs to an inactive merchant.")
+            bind_session(db, canonical_tenant_id(key.tenant_id))   # a key only ever sees its own tenant's data
             return key
 
     await _fail("Invalid or revoked API Key")

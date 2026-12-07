@@ -10,12 +10,52 @@
     <link rel="alternate icon" type="image/x-icon" href="/favicon.ico">
     <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
     <link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="theme.css?v=111">
-    <link rel="stylesheet" href="admin.css?v=55">
-    <link rel="stylesheet" href="admin-nav.css?v=55">
-    <link rel="stylesheet" href="ui-polish.css?v=1">
-    <link rel="stylesheet" href="professional-override.css?v=213">
-    <link rel="stylesheet" href="skin.css?v=1">
+    <link rel="stylesheet" href="theme.css?v=501">
+    <link rel="stylesheet" href="admin.css?v=501">
+    <link rel="stylesheet" href="admin-nav.css?v=501">
+    <link rel="stylesheet" href="ui-polish.css?v=501">
+    <link rel="stylesheet" href="professional-override.css?v=501">
+    <link rel="stylesheet" href="skin.css?v=501">
+    <style id="modern-scrollbars-style">
+  /* Force Modern Sleek 5px Floating Pill Scrollbars */
+  *::-webkit-scrollbar,
+  ::-webkit-scrollbar {
+    width: 5px !important;
+    height: 5px !important;
+  }
+  *::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-track {
+    background: transparent !important;
+    margin: 6px 0 !important;
+  }
+  *::-webkit-scrollbar-thumb,
+  ::-webkit-scrollbar-thumb {
+    background: rgba(100, 116, 139, 0.4) !important;
+    border-radius: 9999px !important;
+    border: 1px solid transparent !important;
+    background-clip: padding-box !important;
+    min-height: 28px !important;
+    transition: background 0.15s ease !important;
+  }
+  *::-webkit-scrollbar-thumb:hover,
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(100, 116, 139, 0.7) !important;
+  }
+  *::-webkit-scrollbar-corner,
+  ::-webkit-scrollbar-corner {
+    background: transparent !important;
+  }
+  [data-theme^="dark"] *::-webkit-scrollbar-thumb,
+  :root[data-theme^="dark"] *::-webkit-scrollbar-thumb,
+  html[data-theme^="dark"] *::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.25) !important;
+  }
+  [data-theme^="dark"] *::-webkit-scrollbar-thumb:hover,
+  :root[data-theme^="dark"] *::-webkit-scrollbar-thumb:hover,
+  html[data-theme^="dark"] *::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.5) !important;
+  }
+</style>
     <script>
       (function() {
         var theme = localStorage.getItem('wrennon_theme') || 'system';
@@ -137,6 +177,9 @@
     <div id="dashboard" style="display: flex; width: 100vw; height: 100vh; overflow: hidden; background: var(--bg-body);">
         <nav id="global-nav">
       <div class="global-nav-top">
+        <div class="global-nav-logo" title="Wrennon" style="display: flex !important; align-items: center !important; justify-content: center !important; width: 100% !important; height: 38px !important; margin: 0 0 8px 0 !important; padding: 0 !important;">
+          <img src="images/wren-mark.svg" alt="Wrennon" width="30" height="30" style="display: block !important; width: 30px !important; height: 30px !important; max-width: 30px !important; max-height: 30px !important; object-fit: contain !important; opacity: 1 !important; visibility: visible !important;" onerror="this.onerror=null; this.src='/images/wren-mark.svg';">
+        </div>
         <button id="mobile-sidebar-toggle" class="global-nav-btn" aria-label="Toggle Sidebar" title="Toggle Sidebar">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="20" height="20">
             <rect x="3" y="3" width="18" height="18" rx="4"></rect>
@@ -149,6 +192,7 @@
         <button id="nav-conversations-btn" class="global-nav-btn" title="Conversations"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="20" height="20"><path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4c0-1.1.9-2 2-2h8a2 2 0 0 1 2 2z" fill="currentColor" fill-opacity="0.22"></path><path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1"></path></svg></button>
         <button id="nav-customers-btn" class="global-nav-btn" title="Customers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="20" height="20"><circle cx="9" cy="8" r="4" fill="currentColor" fill-opacity="0.22"></circle><path d="M2.5 20a6.5 6.5 0 0 1 13 0"></path><circle cx="16.5" cy="7.5" r="3"></circle><path d="M16 14.5c2.8.4 5.5 1.8 5.5 5.5"></path></svg></button>
         <button id="nav-analytics-btn" class="global-nav-btn" title="Analytics"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="20" height="20"><rect x="3.5" y="13.5" width="4" height="7" rx="2" fill="currentColor" fill-opacity="0.25"></rect><rect x="10" y="8.5" width="4" height="12" rx="2" fill="currentColor" fill-opacity="0.5"></rect><rect x="16.5" y="3.5" width="4" height="17" rx="2" fill="currentColor" fill-opacity="0.85"></rect></svg></button>
+        <button id="nav-crm-btn" class="global-nav-btn" title="CRM &amp; Omnichannel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="20" height="20"><rect x="3" y="4" width="5" height="16" rx="1.5" fill="currentColor" fill-opacity="0.18"></rect><rect x="9.5" y="4" width="5" height="11" rx="1.5" fill="currentColor" fill-opacity="0.32"></rect><rect x="16" y="4" width="5" height="14" rx="1.5" fill="currentColor" fill-opacity="0.55"></rect></svg></button>
 
         <div style="position: relative; width: 100%;">
           <button id="global-filter-btn" class="global-nav-btn" title="Filters" aria-haspopup="true" style="position: relative;">
@@ -357,11 +401,11 @@
              
              <div style="height: 1px; background: var(--line); margin: 4px 0;"></div>
              
-             <button class="theme-option" style="display:flex; align-items:center; gap: 8px;">
+             <button class="theme-option" onclick="window.location.href='index.html#settings-account'" style="display:flex; align-items:center; gap: 8px;">
                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
                Profile Settings
              </button>
-             <button class="theme-option" style="display:flex; align-items:center; gap: 8px;">
+             <button class="theme-option" onclick="window.location.href='index.html#settings-shortcuts'" style="display:flex; align-items:center; gap: 8px;">
                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
                Help & Support
              </button>
@@ -801,7 +845,11 @@
     <script>
         const _RENDER_HOST = "wrennon-1.onrender.com";
         const _IS_LOCAL = location.hostname === "localhost" || location.hostname === "127.0.0.1" || location.protocol === "file:";
-        const API_BASE = `${_IS_LOCAL ? "http" : "https"}://${_IS_LOCAL ? "localhost:8000" : _RENDER_HOST}/api`;
+        const _STATIC_DEV_PORTS = ["3000", "5173", "8001", "8002", "8080"];
+        const _BACKEND_URL = _IS_LOCAL
+            ? ((location.protocol !== "file:" && !_STATIC_DEV_PORTS.includes(location.port)) ? location.origin : `http://${location.hostname || "localhost"}:8000`)
+            : `https://${_RENDER_HOST}`;
+        const API_BASE = `${_BACKEND_URL}/api`;
 
         function previewImage(input, previewId) {
             const previewDiv = document.getElementById(previewId);
@@ -1153,9 +1201,7 @@
             // window.location.host, which is wrong in a cross-origin
             // deployment (dashboard on Vercel, API on Render) — it now
             // mirrors the same host logic API_BASE uses above.
-            const wsProtocol = _IS_LOCAL ? 'ws' : 'wss';
-            const wsHost = _IS_LOCAL ? 'localhost:8000' : _RENDER_HOST;
-            const wsUrl = `${wsProtocol}://${wsHost}/ws/agent`;
+            const wsUrl = `${_BACKEND_URL.replace(/^http:\/\//i, "ws://").replace(/^https:\/\//i, "wss://")}/ws/agent`;
             
             presenceWs = new WebSocket(wsUrl);
             
@@ -1244,7 +1290,7 @@
             if (res.ok) {
                 document.getElementById('agent-modal').style.display = 'none';
           // Navigation from Admin panel back to agent dashboard
-          ['nav-dashboard-btn', 'nav-conversations-btn', 'nav-customers-btn', 'nav-analytics-btn'].forEach(id => {
+          ['nav-dashboard-btn', 'nav-conversations-btn', 'nav-customers-btn', 'nav-analytics-btn', 'nav-crm-btn'].forEach(id => {
               const btn = document.getElementById(id);
               if (btn) {
                   btn.addEventListener('click', () => {
@@ -1315,7 +1361,7 @@
                 successDiv.style.display = "flex";
                 successDiv.classList.add("fade-in-bounce");
           // Navigation from Admin panel back to agent dashboard
-          ['nav-dashboard-btn', 'nav-conversations-btn', 'nav-customers-btn', 'nav-analytics-btn'].forEach(id => {
+          ['nav-dashboard-btn', 'nav-conversations-btn', 'nav-customers-btn', 'nav-analytics-btn', 'nav-crm-btn'].forEach(id => {
               const btn = document.getElementById(id);
               if (btn) {
                   btn.addEventListener('click', () => {
@@ -1740,7 +1786,7 @@
             fetchKnowledgeGaps();
         }
           // Navigation from Admin panel back to agent dashboard
-          ['nav-dashboard-btn', 'nav-conversations-btn', 'nav-customers-btn', 'nav-analytics-btn'].forEach(id => {
+          ['nav-dashboard-btn', 'nav-conversations-btn', 'nav-customers-btn', 'nav-analytics-btn', 'nav-crm-btn'].forEach(id => {
               const btn = document.getElementById(id);
               if (btn) {
                   btn.addEventListener('click', () => {

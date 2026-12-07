@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import List, Optional
 import hashlib
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
@@ -64,17 +64,39 @@ def get_product(product_id: str, db: Session = Depends(get_db)):
 
 @router.post("/orders", status_code=201)
 @limiter.limit("10/minute")
-def create_order(request: Request, payload: OrderIn, db: Session = Depends(get_db), authorization: Optional[str] = Header(default=None)):
+def create_order(request: Request, background_tasks: BackgroundTasks, payload: OrderIn, db: Session = Depends(get_db), authorization: Optional[str] = Header(default=None)):
     signed_in = auth.customer_email_from_header(authorization)  # a signed-in customer always orders as themselves
+    order_email = signed_in or payload.email
     try:
         order = svc.create_order(
-            db, email=signed_in or payload.email, name=payload.name, address=payload.address, city=payload.city,
+            db, email=order_email, name=payload.name, address=payload.address, city=payload.city,
             zip_code=payload.zip, phone=payload.phone, country=payload.country,
             items=[i.model_dump() for i in payload.items],
         )
     except svc.StoreError as e:
         status = 409 if e.code in ("out_of_stock", "busy") else 422
         raise HTTPException(status_code=status, detail={"code": e.code, "message": str(e)})
+    try:
+        from app.db.tenancy import DEFAULT_TENANT_ID
+        from app.services.crm_attribution import attribute_order_to_crm
+        from app.services.webhooks import deliver_webhook_delivery
+
+        attr = attribute_order_to_crm(
+            db,
+            DEFAULT_TENANT_ID,
+            external_order_id=str(order.order_id),
+            amount=float(getattr(order, "total", 0.0) or 0.0),
+            currency=str(getattr(order, "currency", "USD") or "USD"),
+            email=order_email,
+            phone=payload.phone,
+        )
+        db.commit()
+        for did in attr.get("delivery_ids") or []:
+            background_tasks.add_task(deliver_webhook_delivery, did, DEFAULT_TENANT_ID)
+    except Exception as exc:
+        db.rollback()
+        from app.logger import logger
+        logger.debug("CRM checkout attribution skipped for order %s: %s", getattr(order, "order_id", "?"), exc)
     return svc.order_to_dict(order, include_email=True)
 
 
@@ -117,6 +139,100 @@ class RegisterIn(BaseModel):
 class LoginIn(BaseModel):
     email: str = Field(pattern=_EMAIL, max_length=254)
     password: str = Field(min_length=1, max_length=128)
+
+
+class ReturnRequestIn(BaseModel):
+    reason: str = Field(min_length=3, max_length=1000)
+
+
+def _return_dict(r) -> dict:
+    return {
+        "return_id": r.return_id, "order_id": r.order_id, "reason": r.reason,
+        "status": r.status, "created_at": r.created_at.isoformat(),
+        "reviewed_at": r.reviewed_at.isoformat() if r.reviewed_at else None,
+    }
+
+
+@router.post("/orders/{order_id}/returns", status_code=201)
+@limiter.limit("5/minute")
+def request_order_return(
+    request: Request,
+    order_id: str,
+    payload: ReturnRequestIn,
+    authorization: Optional[str] = Header(default=None),
+    idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key"),
+    db: Session = Depends(get_db),
+):
+    """Request a return review for a delivered order. This endpoint never issues a refund."""
+    import datetime
+    import re
+    import uuid
+    from sqlalchemy.exc import IntegrityError
+    from app.config import settings
+    from app.db.store_models import StoreOrder, StoreOrderEvent, StoreReturnRequest
+
+    email = auth.customer_email_from_header(authorization)
+    if not email:
+        raise HTTPException(status_code=401, detail="Please sign in.")
+    if not idempotency_key or not re.fullmatch(r"[A-Za-z0-9._:-]{8,128}", idempotency_key):
+        raise HTTPException(status_code=400, detail="A valid Idempotency-Key header is required.")
+    customer = svc.customer_by_email(db, email)
+    if not customer:
+        raise HTTPException(status_code=401, detail="Please sign in.")
+    existing_key = db.query(StoreReturnRequest).filter_by(idempotency_key=idempotency_key).first()
+    if existing_key:
+        if existing_key.customer_id != customer.id:
+            raise HTTPException(status_code=409, detail="Idempotency key already used")
+        return _return_dict(existing_key)
+
+    order = db.query(StoreOrder).filter_by(order_id=order_id, customer_id=customer.id).first()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if order.status.lower() != "delivered":
+        raise HTTPException(status_code=409, detail="Only delivered orders can be returned.")
+    delivered = db.query(StoreOrderEvent).filter_by(order_id=order.order_id, status="delivered").order_by(StoreOrderEvent.occurred_at.desc()).first()
+    delivered_at = delivered.occurred_at if delivered else order.updated_at
+    now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+    if delivered_at and delivered_at > now:
+        raise HTTPException(status_code=409, detail="Order delivery date is invalid.")
+    if not delivered_at or now - delivered_at > datetime.timedelta(days=settings.store_return_window_days):
+        raise HTTPException(status_code=409, detail="The return window has expired.")
+    active = db.query(StoreReturnRequest).filter(
+        StoreReturnRequest.order_id == order.order_id,
+        StoreReturnRequest.status.in_(["pending", "approved"]),
+    ).first()
+    if active:
+        raise HTTPException(status_code=409, detail={"code": "return_already_open", "return_id": active.return_id})
+
+    ret = StoreReturnRequest(
+        return_id="RET-" + uuid.uuid4().hex[:12].upper(), order_id=order.order_id, active_order_id=order.order_id,
+        customer_id=customer.id, idempotency_key=idempotency_key, reason=payload.reason.strip(), status="pending",
+    )
+    db.add(ret)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        prior = db.query(StoreReturnRequest).filter_by(idempotency_key=idempotency_key).first()
+        if prior and prior.customer_id == customer.id:
+            return _return_dict(prior)
+        raise HTTPException(status_code=409, detail="A return request already exists for this order.") from None
+    db.refresh(ret)
+    return _return_dict(ret)
+
+
+@router.get("/returns")
+@limiter.limit("30/minute")
+def my_return_requests(request: Request, db: Session = Depends(get_db), authorization: Optional[str] = Header(default=None)):
+    from app.db.store_models import StoreReturnRequest
+    email = auth.customer_email_from_header(authorization)
+    if not email:
+        raise HTTPException(status_code=401, detail="Please sign in.")
+    customer = svc.customer_by_email(db, email)
+    if not customer:
+        raise HTTPException(status_code=401, detail="Please sign in.")
+    rows = db.query(StoreReturnRequest).filter_by(customer_id=customer.id).order_by(StoreReturnRequest.created_at.desc()).limit(50).all()
+    return {"return_requests": [_return_dict(r) for r in rows]}
 
 
 def _session_payload(c) -> dict:

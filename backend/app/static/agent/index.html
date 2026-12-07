@@ -12,11 +12,51 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Big+Shoulders+Display:wght@700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="theme.css?v=260">
-<link rel="stylesheet" href="agent.css?v=273">
-<link rel="stylesheet" href="ui-polish.css?v=260">
-<link rel="stylesheet" href="professional-override.css?v=273">
-<link rel="stylesheet" href="skin.css?v=260">
+<link rel="stylesheet" href="theme.css?v=505">
+<link rel="stylesheet" href="agent.css?v=505">
+<link rel="stylesheet" href="ui-polish.css?v=505">
+<link rel="stylesheet" href="professional-override.css?v=505">
+<link rel="stylesheet" href="skin.css?v=505">
+<style id="modern-scrollbars-style">
+  /* Force Modern Sleek 5px Floating Pill Scrollbars */
+  *::-webkit-scrollbar,
+  ::-webkit-scrollbar {
+    width: 5px !important;
+    height: 5px !important;
+  }
+  *::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-track {
+    background: transparent !important;
+    margin: 6px 0 !important;
+  }
+  *::-webkit-scrollbar-thumb,
+  ::-webkit-scrollbar-thumb {
+    background: rgba(100, 116, 139, 0.4) !important;
+    border-radius: 9999px !important;
+    border: 1px solid transparent !important;
+    background-clip: padding-box !important;
+    min-height: 28px !important;
+    transition: background 0.15s ease !important;
+  }
+  *::-webkit-scrollbar-thumb:hover,
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(100, 116, 139, 0.7) !important;
+  }
+  *::-webkit-scrollbar-corner,
+  ::-webkit-scrollbar-corner {
+    background: transparent !important;
+  }
+  [data-theme^="dark"] *::-webkit-scrollbar-thumb,
+  :root[data-theme^="dark"] *::-webkit-scrollbar-thumb,
+  html[data-theme^="dark"] *::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.25) !important;
+  }
+  [data-theme^="dark"] *::-webkit-scrollbar-thumb:hover,
+  :root[data-theme^="dark"] *::-webkit-scrollbar-thumb:hover,
+  html[data-theme^="dark"] *::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.5) !important;
+  }
+</style>
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script>
   (function() {
@@ -41,22 +81,13 @@
       }
     });
   })();
+  if (localStorage.getItem("wrennon_density") === "compact") {
+    document.documentElement.classList.add("density-compact");
+  }
   if (localStorage.getItem("agent_username")) {
     document.write('<style id="anti-flash-style">#login-screen { display: none !important; }</style>');
   }
 </script>
-
-<style>
-  #theme-dropdown, .theme-dropdown-menu {
-    background: var(--bg-surface, #ffffff) !important;
-    background-color: var(--bg-surface, #ffffff) !important;
-    opacity: 1 !important;
-    z-index: 2147483647 !important;
-    backdrop-filter: none !important;
-    box-shadow: 0 10px 25px rgba(0,0,0,0.5) !important;
-  }
-  /* Theme menu styling handled via theme.css */
-</style>
 </head>
 <body>
 
@@ -94,6 +125,12 @@
           </button>
         </div>
       </div>
+      <div class="input-group hidden" id="login-totp-group">
+        <label for="totp-code">Authenticator 6-Digit Code</label>
+        <div class="input-wrapper">
+          <input type="text" id="totp-code" name="totp_code" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" placeholder="000000">
+        </div>
+      </div>
       <button type="submit">Log in</button>
       <p id="login-error" class="error hidden">Incorrect username or password.</p>
     </form>
@@ -103,6 +140,9 @@
   <div id="dashboard" class="hidden">
     <nav id="global-nav">
       <div class="global-nav-top">
+        <div class="global-nav-logo" title="Wrennon">
+          <img src="images/wren-mark.svg" alt="Wrennon" width="30" height="30" style="display: block; width: 30px; height: 30px; max-width: 30px; max-height: 30px; object-fit: contain; opacity: 1; visibility: visible;" onerror="this.onerror=null; this.src='/images/wren-mark.svg';">
+        </div>
         <button id="mobile-sidebar-toggle" class="global-nav-btn" aria-label="Toggle Sidebar" aria-controls="sidebar" aria-expanded="true" title="Toggle Sidebar">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="20" height="20">
             <rect x="3" y="3" width="18" height="18" rx="4"></rect>
@@ -127,9 +167,13 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="20" height="20"><rect x="3.5" y="13.5" width="4" height="7" rx="2" fill="currentColor" fill-opacity="0.25"></rect><rect x="10" y="8.5" width="4" height="12" rx="2" fill="currentColor" fill-opacity="0.5"></rect><rect x="16.5" y="3.5" width="4" height="17" rx="2" fill="currentColor" fill-opacity="0.85"></rect></svg>
           <span class="nav-label">Analytics</span>
         </button>
+        <button id="nav-crm-btn" class="global-nav-btn" title="CRM &amp; Omnichannel">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="20" height="20"><rect x="3" y="4" width="5" height="16" rx="1.5" fill="currentColor" fill-opacity="0.18"></rect><rect x="9.5" y="4" width="5" height="11" rx="1.5" fill="currentColor" fill-opacity="0.32"></rect><rect x="16" y="4" width="5" height="14" rx="1.5" fill="currentColor" fill-opacity="0.55"></rect></svg>
+          <span class="nav-label">CRM</span>
+        </button>
 
         <div style="position: relative; width: 100%;">
-          <button id="global-filter-btn" class="global-nav-btn" title="Filters" aria-haspopup="true" style="position: relative;">
+          <button id="global-filter-btn" class="global-nav-btn" title="Filters" aria-haspopup="true" aria-expanded="false" style="position: relative;">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="20" height="20" style="margin: 0 auto; display: block;">
               <line x1="3" y1="6" x2="13" y2="6"></line>
               <line x1="17" y1="6" x2="21" y2="6"></line>
@@ -202,163 +246,13 @@
         </div>
       </div>
       <div class="global-nav-bottom">
-        <div style="position: relative; width: 100%; display: flex; justify-content: center;">
-          <button id="theme-menu-btn" class="global-nav-btn" aria-haspopup="true" aria-expanded="false" title="Settings">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="20" height="20" style="margin: 0 auto; display: block;">
-              <circle cx="12" cy="12" r="3" fill="currentColor" fill-opacity="0.25"></circle>
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-            </svg>
-            <span class="nav-label">Settings</span>
-          </button>
-          
-          <div id="theme-dropdown" class="theme-dropdown-menu hidden" role="menu" style="left: 100%; top: auto; bottom: 0; margin-left: 8px; right: auto; transform: none; width: 236px;">
-              <!-- Main Menu View -->
-              <div id="menu-main-view">
-                <button id="btn-show-appearance" class="theme-option" style="display:flex; justify-content:space-between; align-items:center;" role="menuitem">
-                  <span>Appearance</span>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"></polyline></svg>
-                </button>
-                <div style="height: 1px; background: var(--line); margin: 4px 0;"></div>
-                <button id="btn-show-time-format" class="theme-option" style="display:flex; justify-content:space-between; align-items:center;" role="menuitem">
-                  <span class="settings-menu-item-left">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
-                    <span>Time Format</span>
-                  </span>
-                  <span class="settings-menu-item-right">
-                    <span id="current-time-format-pill" class="settings-format-pill">12-hour</span>
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="opacity: 0.6;"><polyline points="9 18 15 12 9 6"></polyline></svg>
-                  </span>
-                </button>
-                <div style="height: 1px; background: var(--line); margin: 4px 0;"></div>
-                <button id="btn-toggle-suggestions" class="theme-option" style="display:flex; justify-content:space-between; align-items:center;" role="menuitem">
-                  <span class="settings-menu-item-left">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
-                    <span>Suggestions</span>
-                  </span>
-                  <span class="settings-menu-item-right">
-                    <span id="current-suggestions-pill" class="settings-format-pill">On</span>
-                  </span>
-                </button>
-                <div style="height: 1px; background: var(--line); margin: 4px 0;"></div>
-                <button id="menu-bulk-select-btn" class="theme-option" style="display:flex; justify-content:space-between; align-items:center;" role="menuitem">
-                  <span>Select Messages</span>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h.01"></path><path d="M4 18h.01"></path><path d="M4 6h.01"></path><path d="M8 12h12"></path><path d="M8 18h12"></path><path d="M8 6h12"></path></svg>
-                </button>
-                <div style="height: 1px; background: var(--line); margin: 4px 0;"></div>
-                <button id="dev-settings-btn" class="theme-option" style="display:flex; justify-content:space-between; align-items:center;" role="menuitem">
-                  <span>Developer Settings</span>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
-                </button>
-                <div style="height: 1px; background: var(--line); margin: 4px 0;"></div>
-                <button id="logout-btn" class="theme-option" style="display:flex; justify-content:space-between; align-items:center;" role="menuitem">
-                  <span>Logout</span>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
-                </button>
-              </div>
-
-                                                        <!-- Appearance Submenu View -->
-              <div id="menu-appearance-view" class="hidden">
-                <button id="btn-back-appearance" class="theme-option" style="display:flex; align-items:center; gap:8px;" role="menuitem">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"></polyline></svg>
-                  <span>Back</span>
-                </button>
-                <div style="height: 1px; background: var(--line); margin: 4px 0;"></div>
-                
-                <button class="theme-option" data-theme-value="system" role="menuitem">
-                  <span class="theme-swatch theme-swatch--system"></span>
-                  <span class="theme-name">System Default</span>
-                  <span class="theme-badge">Auto</span>
-                </button>
-                <div class="theme-tabs">
-                  <button class="theme-tab active" data-target="agent-light-themes">Light (3)</button>
-                  <button class="theme-tab" data-target="agent-dark-themes">Dark (3)</button>
-                  <button class="theme-tab" data-target="agent-widget-themes">Widget</button>
-                </div>
-                <div id="agent-light-themes" class="theme-tab-content active">
-                  <button class="theme-option" data-theme-value="light-mono" role="menuitem">
-                    <span class="theme-swatch" style="background: linear-gradient(135deg, #F3F3F6 50%, #262628 50%); border: 1px solid #BDBEC0;"></span>
-                    <span class="theme-name">Soft Mono</span>
-                    <span class="theme-badge">Mono</span>
-                  </button>
-                  <button class="theme-option" data-theme-value="light-chrome-grey" role="menuitem">
-                    <span class="theme-swatch" style="background: linear-gradient(135deg, #EBEEF2 50%, #4369A2 50%); border: 1px solid #BBBEC1;"></span>
-                    <span class="theme-name">Chrome Grey</span>
-                    <span class="theme-badge">Grey</span>
-                  </button>
-                  <button class="theme-option" data-theme-value="light-viridian" role="menuitem">
-                    <span class="theme-swatch" style="background: linear-gradient(135deg, #EAF1EE 50%, #2E715B 50%); border: 1px solid #B9C0BC;"></span>
-                    <span class="theme-name">Viridian</span>
-                    <span class="theme-badge">Viridian</span>
-                  </button>
-                </div>
-                <div id="agent-dark-themes" class="theme-tab-content hidden">
-                  <button class="theme-option" data-theme-value="dark-matte" role="menuitem">
-                    <span class="theme-swatch" style="background: linear-gradient(135deg, #0D0D0E 50%, #E0E1E4 50%); border: 1px solid #4E4E4F;"></span>
-                    <span class="theme-name">Matte Black</span>
-                    <span class="theme-badge">Matte</span>
-                  </button>
-                  <button class="theme-option" data-theme-value="dark-chrome-grey" role="menuitem">
-                    <span class="theme-swatch" style="background: linear-gradient(135deg, #1E2023 50%, #95BDF3 50%); border: 1px solid #63666A;"></span>
-                    <span class="theme-name">Chrome Grey</span>
-                    <span class="theme-badge">Grey</span>
-                  </button>
-                  <button class="theme-option" data-theme-value="dark-viridian" role="menuitem">
-                    <span class="theme-swatch" style="background: linear-gradient(135deg, #111714 50%, #74C0A0 50%); border: 1px solid #545B57;"></span>
-                    <span class="theme-name">Viridian</span>
-                    <span class="theme-badge">Viridian</span>
-                  </button>
-                </div>
-                <div id="agent-widget-themes" class="theme-tab-content hidden">
-                  <button class="theme-option" data-theme-value="widget-default" role="menuitem">Default (System Auto)</button>
-                  <button class="theme-option" data-theme-value="widget-dark" role="menuitem">Dark Style</button>
-                  <button class="theme-option" data-theme-value="widget-crisp" role="menuitem">Crisp Style</button>
-                </div>
-              </div>
-
-              <!-- Time Format Submenu View -->
-              <div id="menu-time-format-view" class="hidden">
-                <div class="settings-submenu-header">
-                  <button id="btn-back-time-format" class="settings-back-btn" type="button" aria-label="Back to main settings">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
-                    <span>Back</span>
-                  </button>
-                  <span class="settings-submenu-title">Time Format</span>
-                </div>
-                <div class="settings-section-divider"></div>
-
-                <div class="time-format-card-group">
-                  <!-- 12-Hour Option -->
-                  <div class="time-format-card time-format-option" data-time-format="12h" role="button" tabindex="0">
-                    <div class="time-format-radio-circle" aria-hidden="true">
-                      <div class="time-format-radio-dot"></div>
-                    </div>
-                    <div class="time-format-card__info">
-                      <span class="time-format-card__title">12-Hour Clock</span>
-                      <span class="time-format-card__sample">09:30 AM · 02:45 PM</span>
-                    </div>
-                    <span class="time-format-card__badge">12h</span>
-                  </div>
-
-                  <!-- 24-Hour Option -->
-                  <div class="time-format-card time-format-option" data-time-format="24h" role="button" tabindex="0">
-                    <div class="time-format-radio-circle" aria-hidden="true">
-                      <div class="time-format-radio-dot"></div>
-                    </div>
-                    <div class="time-format-card__info">
-                      <span class="time-format-card__title">24-Hour Clock</span>
-                      <span class="time-format-card__sample">09:30 · 14:45</span>
-                    </div>
-                    <span class="time-format-card__badge">24h</span>
-                  </div>
-                </div>
-
-                <div class="time-format-hint">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0; margin-top:1.5px; opacity:0.8;"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
-                  <span>Applies to chat messages, sidebar lists, and resolved timestamps.</span>
-                </div>
-              </div>
-          </div>
-        </div>
+        <button id="theme-menu-btn" class="global-nav-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="settings-modal" title="Workspace Settings (Ctrl+,)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="20" height="20" style="margin: 0 auto; display: block;">
+            <circle cx="12" cy="12" r="3" fill="currentColor" fill-opacity="0.25"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+          <span class="nav-label">Settings</span>
+        </button>
         <button id="admin-dashboard-btn" class="global-nav-btn hidden" title="Admin Panel">
           <svg viewBox="1.15 1.3 21.4 21.4" fill="currentColor" width="22" height="22">
             <path d="M 9.75,2.00 L 10.12,2.05 L 10.46,2.14 L 10.78,2.25 L 11.10,2.35 L 11.40,2.48 L 11.70,2.60 L 12.00,2.73 L 12.30,2.85 L 12.60,2.98 L 12.90,3.10 L 13.19,3.24 L 13.47,3.38 L 13.76,3.52 L 14.06,3.65 L 14.32,3.81 L 14.61,3.95 L 14.89,4.09 L 15.17,4.23 L 15.44,4.39 L 15.71,4.55 L 15.99,4.70 L 16.26,4.85 L 16.50,5.03 L 16.77,5.19 L 16.89,5.49 L 16.89,5.92 L 16.89,6.34 L 16.89,6.77 L 16.89,7.20 L 16.89,7.62 L 16.89,8.05 L 16.84,8.42 L 16.49,8.35 L 16.06,8.35 L 15.71,8.35 L 15.28,8.35 L 14.93,8.42 L 14.57,8.49 L 14.25,8.60 L 13.93,8.70 L 13.65,8.84 L 13.37,8.99 L 13.08,9.13 L 12.83,9.30 L 12.59,9.48 L 12.35,9.68 L 12.12,9.87 L 11.91,10.09 L 11.72,10.32 L 11.54,10.56 L 11.36,10.81 L 11.18,11.06 L 11.04,11.34 L 10.90,11.63 L 10.79,11.95 L 10.69,12.27 L 10.58,12.59 L 10.51,12.94 L 10.48,13.33 L 10.44,13.72 L 10.48,14.11 L 10.51,14.50 L 10.55,14.89 L 10.65,15.21 L 10.74,15.55 L 10.87,15.85 L 10.99,16.15 L 11.13,16.43 L 11.29,16.70 L 11.31,16.93 L 11.02,17.07 L 10.76,17.23 L 10.51,17.41 L 10.28,17.60 L 10.05,17.80 L 9.84,18.01 L 9.62,18.22 L 9.45,18.47 L 9.25,18.70 L 9.04,18.91 L 8.77,18.76 L 8.51,18.60 L 8.24,18.44 L 7.98,18.28 L 7.73,18.10 L 7.48,17.92 L 7.23,17.74 L 6.98,17.57 L 6.73,17.39 L 6.50,17.20 L 6.27,17.00 L 6.06,16.79 L 5.83,16.59 L 5.62,16.38 L 5.40,16.17 L 5.19,15.95 L 5.00,15.72 L 4.80,15.49 L 4.61,15.26 L 4.43,15.01 L 4.25,14.77 L 4.07,14.52 L 3.91,14.25 L 3.76,13.99 L 3.60,13.72 L 3.47,13.42 L 3.35,13.12 L 3.22,12.82 L 3.10,12.51 L 3.01,12.18 L 2.92,11.84 L 2.85,11.49 L 2.82,11.10 L 2.78,10.71 L 2.74,10.32 L 2.74,9.89 L 2.74,9.46 L 2.74,9.04 L 2.74,8.61 L 2.74,8.19 L 2.74,7.76 L 2.74,7.34 L 2.74,6.91 L 2.74,6.49 L 2.74,6.06 L 2.74,5.63 L 2.80,5.26 L 3.05,5.09 L 3.31,4.93 L 3.58,4.77 L 3.84,4.61 L 4.11,4.45 L 4.39,4.30 L 4.66,4.15 L 4.94,4.00 L 5.23,3.86 L 5.49,3.70 L 5.78,3.56 L 6.08,3.44 L 6.36,3.29 L 6.66,3.17 L 6.95,3.03 L 7.25,2.90 L 7.55,2.78 L 7.85,2.66 L 8.15,2.53 L 8.45,2.41 L 8.76,2.28 L 9.07,2.18 L 9.41,2.09 L 9.75,2.00 Z" stroke="none"></path>
@@ -366,61 +260,70 @@
             <path d="M 10.6,22.0 C 10.6,19.4 12.9,18.6 15.8,18.6 C 18.7,18.6 21.0,19.4 21.0,22.0 Z" stroke="none"></path>
           </svg>
         </button>
-        <div class="theme-dropdown-container" style="display: flex; justify-content: center; width: 100%; margin-bottom: 8px; position: relative;">
-          <div id="agent-profile-btn" style="padding: 4px; cursor: pointer; position: relative; display: inline-block;" aria-haspopup="true" aria-expanded="false">
-            <img id="agent-profile-dp" src="images/default-avatar.png" alt="Profile" style="width: 28px; height: 28px; border-radius: 50%; object-fit: cover; display: block;" onerror="this.onerror=null; this.style.display='none';">
-            <span id="connection-dot" class="dot dot--offline" title="Connecting..." style="position: absolute; bottom: 2px; right: 2px; border: 2px solid var(--bg-base); width: 8px; height: 8px; box-sizing: content-box; z-index: 10;"></span>
-          </div>
-          
-          <div id="profile-dropdown" class="theme-dropdown-menu hidden" role="menu" style="left: 100%; top: auto; bottom: 0; margin-left: 12px; transform: none; width: 220px; z-index: 100; text-align: left;">
-             <div style="padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 12px;">
-               <img id="profile-dropdown-dp" src="images/default-avatar.png" alt="Profile" style="width: 40px; height: 40px; border-radius: 50%; object-fit: cover;">
-               <div style="display: flex; flex-direction: column;">
-                 <div id="profile-dropdown-name" style="font-weight: 600; color: var(--ink); line-height: 1.2;">Agent</div>
-                 <div id="profile-dropdown-role" style="font-size: 12px; color: var(--ink-soft); text-transform: capitalize; margin-top: 2px;">agent</div>
-               </div>
-             </div>
-             
-             <div style="padding: 8px 0;">
-                <div style="padding: 4px 16px; font-size: 11px; text-transform: uppercase; color: var(--ink-muted); font-weight: 600; letter-spacing: 0.05em;">Status</div>
-                <button class="theme-option status-option active" data-status="online" style="display:flex; align-items:center; justify-content: space-between; gap: 8px;">
-                  <div style="display:flex; align-items:center; gap: 8px;"><span class="dot dot--online" style="position: static; box-shadow: none; width: 8px; height: 8px; animation: none;"></span> Online</div>
-                  <svg class="status-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display: block;"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                </button>
-                <button class="theme-option status-option" data-status="away" style="display:flex; align-items:center; justify-content: space-between; gap: 8px;">
-                  <div style="display:flex; align-items:center; gap: 8px;"><span class="dot" style="position: static; background-color: var(--warning); box-shadow: none; width: 8px; height: 8px;"></span> Away</div>
-                  <svg class="status-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display: none;"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                </button>
-                <button class="theme-option status-option" data-status="offline" style="display:flex; align-items:center; justify-content: space-between; gap: 8px;">
-                  <div style="display:flex; align-items:center; gap: 8px;"><span class="dot dot--offline" style="position: static; box-shadow: none; width: 8px; height: 8px;"></span> Offline</div>
-                  <svg class="status-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display: none;"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                </button>
-             </div>
-             
-             <div style="height: 1px; background: var(--line); margin: 4px 0;"></div>
-             
-             <button class="theme-option" style="display:flex; align-items:center; gap: 8px;">
-               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
-               Profile Settings
-             </button>
-             <button class="theme-option" style="display:flex; align-items:center; gap: 8px;">
-               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
-               Help & Support
-             </button>
-             
-             <div style="height: 1px; background: var(--line); margin: 4px 0;"></div>
-             
-             <button id="profile-logout-btn" class="theme-option" style="display:flex; align-items:center; gap: 8px; color: var(--danger);">
-               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
-               Logout
-             </button>
+        <div class="theme-dropdown-container ag-profile-anchor">
+          <button type="button" id="agent-profile-btn" class="ag-profile-trigger" aria-haspopup="true" aria-expanded="false" title="Account &amp; Availability">
+            <span id="agent-profile-fallback" class="ag-nav-avatar-fallback" aria-hidden="true">AG</span>
+            <img id="agent-profile-dp" src="images/default-avatar.png" alt="Profile" class="ag-nav-avatar" onerror="this.onerror=null; this.style.display='none';">
+            <span id="connection-dot" class="dot dot--offline ag-nav-status-dot" title="Connecting..."></span>
+          </button>
+
+          <div id="profile-dropdown" class="theme-dropdown-menu ag-profile-popover hidden" role="menu">
+            <div class="ag-popover-identity">
+              <img id="profile-dropdown-dp" src="images/default-avatar.png" alt="Profile" class="ag-popover-avatar">
+              <div class="ag-popover-meta">
+                <div id="profile-dropdown-name" class="ag-popover-name">Agent</div>
+                <div id="profile-dropdown-role" class="ag-popover-role">agent</div>
+              </div>
+            </div>
+
+            <div class="ag-popover-section">
+              <div class="ag-popover-section-label">Queue Availability</div>
+              <button type="button" class="theme-option status-option active" data-status="online" role="menuitemradio" aria-checked="true">
+                <span class="ag-status-choice"><span class="dot dot--online"></span> Online</span>
+                <svg class="status-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"></polyline></svg>
+              </button>
+              <button type="button" class="theme-option status-option" data-status="away" role="menuitemradio" aria-checked="false">
+                <span class="ag-status-choice"><span class="dot dot--away"></span> Away</span>
+                <svg class="status-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="display: none;"><polyline points="20 6 9 17 4 12"></polyline></svg>
+              </button>
+              <button type="button" class="theme-option status-option" data-status="offline" role="menuitemradio" aria-checked="false">
+                <span class="ag-status-choice"><span class="dot dot--offline"></span> Offline</span>
+                <svg class="status-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="display: none;"><polyline points="20 6 9 17 4 12"></polyline></svg>
+              </button>
+            </div>
+
+            <div class="ag-popover-divider"></div>
+
+            <div class="ag-popover-section">
+              <button type="button" id="profile-settings-btn" class="theme-option ag-popover-action" role="menuitem">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+                <span>Account &amp; Security</span>
+              </button>
+              <button type="button" id="profile-appearance-btn" class="theme-option ag-popover-action" role="menuitem">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+                <span>Workspace Settings</span>
+              </button>
+              <button type="button" id="profile-help-btn" class="theme-option ag-popover-action" role="menuitem">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+                <span>Keyboard Shortcuts</span>
+              </button>
+            </div>
+
+            <div class="ag-popover-divider"></div>
+
+            <div class="ag-popover-section">
+              <button type="button" id="profile-logout-btn" class="theme-option ag-popover-action ag-popover-danger" role="menuitem">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
+                <span>Sign Out</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
     </nav>
     <div id="view-conversations" class="view-panel active">
     <aside id="sidebar">
-      <div id="sidebar-header">
+      <div id="sidebar-header" style="background: var(--bg-nav) !important; background-color: var(--bg-nav) !important;">
         <div>
           <span id="brand" class="logo-text">
             <img src="images/wren-mark.svg" alt="Wrennon Logo" class="logo-img" onerror="this.onerror=null; this.src='/images/wren-mark.svg';">
@@ -492,7 +395,7 @@
       </button>
     </aside>
 
-    <div id="resizer"></div>
+    <div id="resizer" style="display: none !important; width: 0 !important; margin: 0 !important; padding: 0 !important; border: none !important; pointer-events: none !important; visibility: hidden !important;"></div>
 
     <main id="conversation-view">
       <div id="empty-state">
@@ -591,8 +494,8 @@
           </div>
         </header>
 
-        <div style="display: flex; flex: 1; overflow: hidden; background: var(--bg-base);">
-          <div style="display: flex; flex-direction: column; flex: 1; min-width: 0;">
+        <div style="display: flex; flex: 1; min-height: 0; min-width: 0; overflow: hidden; background: var(--bg-base);">
+          <div style="display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: hidden;">
             <!-- Ticket Properties Bar: priority / assignee / tags, always visible so
                  triage state is legible without opening the customer sidebar. -->
 
@@ -1199,6 +1102,10 @@
               <option value="quarter">Last 90 days</option>
               <option value="all">All time</option>
             </select>
+            <button class="btn-enterprise-outline" id="refresh-analytics-btn" type="button" title="Refresh analytics">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+              <span>Refresh</span>
+            </button>
             <button class="btn-enterprise-outline" id="export-analytics-btn" onclick="exportAnalyticsReport()">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
               <span>Export Report (CSV)</span>
@@ -1215,10 +1122,7 @@
             </div>
             <div class="metric-main-enterprise">
               <div class="metric-num-enterprise" id="kpi-total-volume">—</div>
-              <div class="metric-badge-enterprise badge-up" id="kpi-volume-delta">
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="18 15 12 9 6 15"></polyline></svg>
-                +8.4%
-              </div>
+              <div class="metric-badge-enterprise" id="kpi-volume-delta" style="display:none"></div>
             </div>
             <div class="metric-sub-enterprise">Total customer conversations</div>
           </div>
@@ -1230,10 +1134,7 @@
             </div>
             <div class="metric-main-enterprise">
               <div class="metric-num-enterprise" id="kpi-sla-compliance">—</div>
-              <div class="metric-badge-enterprise badge-up" id="kpi-sla-delta">
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="18 15 12 9 6 15"></polyline></svg>
-                +1.8%
-              </div>
+              <div class="metric-badge-enterprise" id="kpi-sla-delta" style="display:none"></div>
             </div>
             <div class="metric-sub-enterprise">First human reply within SLA</div>
           </div>
@@ -1245,10 +1146,7 @@
             </div>
             <div class="metric-main-enterprise">
               <div class="metric-num-enterprise" id="analytics-first-response">—</div>
-              <div class="metric-badge-enterprise badge-up" id="kpi-frt-delta">
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                -24s faster
-              </div>
+              <div class="metric-badge-enterprise" id="kpi-frt-delta" style="display:none"></div>
             </div>
             <div class="metric-sub-enterprise">Average first human reply</div>
           </div>
@@ -1260,10 +1158,7 @@
             </div>
             <div class="metric-main-enterprise">
               <div class="metric-num-enterprise" id="analytics-avg-resolution-time">—</div>
-              <div class="metric-badge-enterprise badge-up" id="kpi-mttr-delta">
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                -3.2m faster
-              </div>
+              <div class="metric-badge-enterprise" id="kpi-mttr-delta" style="display:none"></div>
             </div>
             <div class="metric-sub-enterprise">Full end-to-end resolution</div>
           </div>
@@ -1275,10 +1170,7 @@
             </div>
             <div class="metric-main-enterprise">
               <div class="metric-num-enterprise" id="analytics-one-touch">—</div>
-              <div class="metric-badge-enterprise badge-up" id="kpi-fcr-delta">
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="18 15 12 9 6 15"></polyline></svg>
-                +4.6%
-              </div>
+              <div class="metric-badge-enterprise" id="kpi-fcr-delta" style="display:none"></div>
             </div>
             <div class="metric-sub-enterprise">Resolved and never reopened</div>
           </div>
@@ -1290,12 +1182,9 @@
             </div>
             <div class="metric-main-enterprise">
               <div class="metric-num-enterprise" id="analytics-rolling-csat">—</div>
-              <div class="metric-badge-enterprise badge-up" id="kpi-csat-delta">
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="18 15 12 9 6 15"></polyline></svg>
-                +0.3 vs prev
-              </div>
+              <div class="metric-badge-enterprise" id="kpi-csat-delta" style="display:none"></div>
             </div>
-            <div class="metric-sub-enterprise">Average rating, last 7 days</div>
+            <div class="metric-sub-enterprise">Average rating in selected period</div>
           </div>
         </div>
 
@@ -1424,12 +1313,27 @@
                   <th style="text-align: center;">One-touch</th>
                   <th style="text-align: center;">CSAT</th>
                   <th style="text-align: center;">AI assist</th>
+                  <th style="text-align: center;">AI Tokens / Cost</th>
+                  <th style="text-align: center;">AI Avg Speed</th>
                 </tr>
               </thead>
               <tbody id="analytics-leaderboard-body">
                 <!-- Populated dynamically by JS -->
               </tbody>
             </table>
+          </div>
+        </div>
+
+        <div class="section-block" style="margin-top: 20px;">
+          <h3 class="section-title">AI spend and background work</h3>
+          <p class="section-subtitle">Provider cost is estimated only for models with configured rates. Failed background work is visible for operations review.</p>
+          <p class="section-subtitle">Conversation channels: <span id="analytics-channel-breakdown">—</span></p>
+          <div class="dashboard-grid dashboard-grid-6" style="margin-top: 14px;">
+            <div class="stat-card"><div class="stat-label">LLM spend · 30 days</div><div id="analytics-llm-spend" class="stat-value">—</div></div>
+            <div class="stat-card"><div class="stat-label">LLM calls</div><div id="analytics-llm-calls" class="stat-value">—</div></div>
+            <div class="stat-card"><div class="stat-label">LLM errors</div><div id="analytics-llm-errors" class="stat-value">—</div></div>
+            <div class="stat-card"><div class="stat-label">Jobs queued</div><div id="analytics-jobs-queued" class="stat-value">—</div></div>
+            <div class="stat-card"><div class="stat-label">Jobs dead-lettered</div><div id="analytics-jobs-dead" class="stat-value">—</div></div>
           </div>
         </div>
 
@@ -1462,223 +1366,518 @@
 
       </div>
     </div>
+
+    <!-- E-Commerce CRM, Knowledge Base & Omnichannel Automation Studio -->
+    <div id="view-crm" class="view-panel hidden">
+      <div class="view-content">
+        <div class="view-header-enterprise">
+          <div class="view-header-meta">
+            <div class="breadcrumbs-bar">
+              <span class="breadcrumb-item">Workspace</span>
+              <span class="breadcrumb-sep">/</span>
+              <span class="breadcrumb-item active">CRM &amp; Omnichannel</span>
+            </div>
+            <div class="view-title-row">
+              <h1 class="view-title">CRM &amp; Omnichannel Studio</h1>
+            </div>
+            <p class="view-subtitle">Unified e-commerce customer profiles, order revenue deals, omnichannel connectors, SLA routing teams, declarative workflows, webhooks &amp; KB tools.</p>
+          </div>
+          <div class="header-actions">
+            <div class="crm-chip-row">
+              <button type="button" class="crm-btn-sm" data-crm-action="sla-sweep">Run SLA Sweep</button>
+              <button type="button" class="crm-btn" data-crm-action="refresh">Refresh</button>
+            </div>
+            <div class="segmented-control" id="crm-tab-selector">
+              <button type="button" class="segment-btn active" data-crm-tab="pipeline">Pipeline</button>
+              <button type="button" class="segment-btn" data-crm-tab="contacts">Contacts &amp; Mentions</button>
+              <button type="button" class="segment-btn" data-crm-tab="channels">Channels &amp; Voice</button>
+              <button type="button" class="segment-btn" data-crm-tab="automation">Workflows &amp; AI Tools</button>
+              <button type="button" class="segment-btn" data-crm-tab="webhooks">Webhooks</button>
+              <button type="button" class="segment-btn" data-crm-tab="platform">KB, Portal &amp; Ops</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="crm-kpi-grid">
+          <div class="crm-kpi-card"><div class="crm-kpi-label">Open Pipeline</div><div class="crm-kpi-val" id="crm-kpi-pipeline">$0</div></div>
+          <div class="crm-kpi-card"><div class="crm-kpi-label">Won Revenue</div><div class="crm-kpi-val" id="crm-kpi-won">$0</div></div>
+          <div class="crm-kpi-card"><div class="crm-kpi-label">Unified Contacts</div><div class="crm-kpi-val" id="crm-kpi-contacts">0</div></div>
+          <div class="crm-kpi-card"><div class="crm-kpi-label">Active Rules</div><div class="crm-kpi-val" id="crm-kpi-rules">0</div></div>
+          <div class="crm-kpi-card"><div class="crm-kpi-label">Active Channels</div><div class="crm-kpi-val" id="crm-kpi-channels">0</div></div>
+        </div>
+
+        <!-- Tab 1: Deals Kanban & Order Revenue Attribution -->
+        <div id="crm-pane-pipeline" class="crm-tab-pane" data-crm-pane="pipeline">
+          <div class="crm-split-grid">
+            <div class="crm-panel-card">
+              <div class="crm-strong">Create Deal</div>
+              <form id="crm-new-deal-form" class="crm-inline-form">
+                <input id="crm-deal-title" class="crm-input" type="text" placeholder="Deal title (e.g. VIP Bundle Upsell)" required>
+                <input id="crm-deal-amount" class="crm-input" type="number" step="0.01" min="0" placeholder="Amount ($)" required>
+                <select id="crm-deal-stage" class="crm-select">
+                  <option value="lead">Lead</option>
+                  <option value="qualified">Qualified</option>
+                  <option value="proposal">Proposal</option>
+                  <option value="won">Won</option>
+                  <option value="lost">Lost</option>
+                </select>
+                <select id="crm-deal-contact-id" class="crm-select"><option value="">No linked contact</option></select>
+                <button type="submit" class="crm-btn">Add Deal</button>
+              </form>
+            </div>
+            <div class="crm-panel-card">
+              <div class="crm-strong">Record Checkout Order Attribution (72h Window)</div>
+              <form id="crm-order-attr-form" class="crm-inline-form">
+                <input id="crm-attr-order-id" class="crm-input" type="text" placeholder="Order # (e.g. ORD-9042)" required>
+                <input id="crm-attr-amount" class="crm-input" type="number" step="0.01" min="0.01" placeholder="Order Total ($)" required>
+                <input id="crm-attr-email" class="crm-input" type="email" placeholder="Customer email">
+                <button type="submit" class="crm-btn">Attribute Order</button>
+              </form>
+            </div>
+          </div>
+          <div id="crm-deals-board" class="crm-kanban-grid"></div>
+        </div>
+
+        <!-- Tab 2: Contacts, B2B Companies, Custom Fields, Tasks & @Mentions -->
+        <div id="crm-pane-contacts" class="crm-tab-pane hidden" data-crm-pane="contacts">
+          <div class="crm-split-grid">
+            <div class="crm-panel-card">
+              <div class="crm-strong">Create or Link Contact</div>
+              <form id="crm-new-contact-form" class="crm-inline-form">
+                <input id="crm-contact-name" class="crm-input" type="text" placeholder="Full name">
+                <input id="crm-contact-email" class="crm-input" type="email" placeholder="Email">
+                <input id="crm-contact-phone" class="crm-input" type="text" placeholder="Phone (+1...)">
+                <input id="crm-contact-tags" class="crm-input" type="text" placeholder="Tags (comma-separated)">
+                <select id="crm-contact-company-id" class="crm-select"><option value="">No Company</option></select>
+                <button type="submit" class="crm-btn">Save Contact</button>
+              </form>
+            </div>
+            <div class="crm-panel-card">
+              <div class="crm-strong">B2B Account / Company</div>
+              <form id="crm-new-company-form" class="crm-inline-form">
+                <input id="crm-company-name" class="crm-input" type="text" placeholder="Company name" required>
+                <input id="crm-company-domain" class="crm-input" type="text" placeholder="Domain (acme.com)">
+                <select id="crm-company-tier" class="crm-select">
+                  <option value="standard">Standard</option>
+                  <option value="growth">Growth</option>
+                  <option value="enterprise">Enterprise</option>
+                </select>
+                <input id="crm-company-arr" class="crm-input" type="number" min="0" step="100" placeholder="ARR ($)">
+                <button type="submit" class="crm-btn">Add Company</button>
+              </form>
+            </div>
+          </div>
+          <div class="crm-split-grid">
+            <div class="crm-panel-card">
+              <div class="crm-strong">Follow-up Task</div>
+              <form id="crm-new-task-form" class="crm-inline-form">
+                <input id="crm-task-title" class="crm-input" type="text" placeholder="Task title (e.g. Confirm VIP refund)" required>
+                <select id="crm-task-priority" class="crm-select">
+                  <option value="normal">Normal</option>
+                  <option value="high">High</option>
+                  <option value="urgent">Urgent</option>
+                  <option value="low">Low</option>
+                </select>
+                <button type="submit" class="crm-btn">Add Task</button>
+              </form>
+            </div>
+            <div class="crm-panel-card">
+              <div class="crm-strong">Custom CRM Field Definition</div>
+              <form id="crm-new-custom-field-form" class="crm-inline-form">
+                <input id="crm-cf-key" class="crm-input" type="text" placeholder="field_key (snake_case)" required>
+                <input id="crm-cf-label" class="crm-input" type="text" placeholder="Label (e.g. Loyalty Tier)" required>
+                <select id="crm-cf-entity" class="crm-select">
+                  <option value="contact">Contact</option>
+                  <option value="deal">Deal</option>
+                  <option value="company">Company</option>
+                </select>
+                <select id="crm-cf-type" class="crm-select">
+                  <option value="text">Text</option>
+                  <option value="number">Number</option>
+                  <option value="boolean">Boolean</option>
+                </select>
+                <button type="submit" class="crm-btn-sm">Add Field</button>
+              </form>
+              <div id="crm-custom-fields-list" class="crm-chip-row" style="margin-top:8px;"></div>
+            </div>
+          </div>
+          <div class="crm-split-grid">
+            <div class="crm-panel-card">
+              <div class="crm-strong" style="margin-bottom: 10px;">Unified Customer Profiles</div>
+              <div class="table-container">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Customer</th>
+                      <th>Channel Identities</th>
+                      <th>Tags</th>
+                      <th style="text-align:right;">LTV</th>
+                      <th style="text-align:center;">Orders</th>
+                      <th style="text-align:right;">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="crm-contacts-tbody"></tbody>
+                </table>
+              </div>
+              <div id="crm-timeline-box" style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line);"></div>
+            </div>
+            <div class="crm-panel-card">
+              <div class="crm-strong" style="margin-bottom: 10px;">CRM Tasks &amp; B2B Companies</div>
+              <div id="crm-tasks-list"></div>
+              <div id="crm-companies-list" style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line);"></div>
+              <div class="crm-strong" style="margin: 14px 0 6px;">Team @Mentions Inbox</div>
+              <div id="crm-mentions-list"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 3: Omnichannel Connectors -->
+        <div id="crm-pane-channels" class="crm-tab-pane hidden" data-crm-pane="channels">
+          <div class="crm-panel-card">
+            <div class="crm-strong">Connect Omnichannel Account</div>
+            <form id="crm-new-channel-form" class="crm-inline-form">
+              <select id="crm-channel-type" class="crm-select">
+                <option value="email">Email (Postmark/SendGrid/SMTP)</option>
+                <option value="whatsapp">WhatsApp Cloud API</option>
+                <option value="instagram">Instagram DM</option>
+                <option value="facebook">Facebook Messenger</option>
+                <option value="sms">SMS</option>
+              </select>
+              <input id="crm-channel-name" class="crm-input" type="text" placeholder="Account label (e.g. Support Inbox)" required>
+              <input id="crm-channel-address" class="crm-input" type="text" placeholder="Address / Phone ID" required>
+              <input id="crm-channel-secret" class="crm-input" type="password" placeholder="Webhook secret (optional)">
+              <select id="crm-channel-team-id" class="crm-select"><option value="">No default team</option></select>
+              <label class="crm-muted" style="display:inline-flex;align-items:center;gap:4px;"><input id="crm-channel-auto-ai" type="checkbox"> Auto AI Reply</label>
+              <div id="crm-email-fields" class="crm-inline-form">
+                <select id="crm-email-provider" class="crm-select">
+                  <option value="smtp">Direct SMTP / IMAP</option>
+                  <option value="resend">Resend API</option>
+                  <option value="sendgrid">SendGrid API</option>
+                  <option value="relay">Webhook Relay</option>
+                </select>
+                <div id="crm-email-smtp-wrap" class="crm-inline-form">
+                  <input id="crm-email-smtp-host" class="crm-input" type="text" placeholder="SMTP host (e.g. smtp.gmail.com)">
+                  <input id="crm-email-smtp-port" class="crm-input" type="number" min="1" max="65535" value="587" placeholder="SMTP port">
+                  <input id="crm-email-smtp-user" class="crm-input" type="text" placeholder="SMTP / IMAP username">
+                  <input id="crm-email-smtp-pass" class="crm-input" type="password" placeholder="App / SMTP password">
+                  <input id="crm-email-imap-host" class="crm-input" type="text" placeholder="IMAP host (optional, e.g. imap.gmail.com)">
+                  <input id="crm-email-imap-port" class="crm-input" type="number" min="1" max="65535" value="993" placeholder="IMAP port">
+                </div>
+                <div id="crm-email-api-wrap" class="crm-inline-form hidden">
+                  <input id="crm-email-api-key" class="crm-input" type="password" placeholder="Resend / SendGrid API key">
+                </div>
+                <div id="crm-email-relay-wrap" class="crm-inline-form hidden">
+                  <input id="crm-email-relay-url" class="crm-input" type="url" placeholder="Outbound email webhook URL (https://...)">
+                </div>
+              </div>
+              <button type="submit" class="crm-btn">Connect</button>
+            </form>
+          </div>
+          <div class="crm-panel-card">
+            <div class="table-container">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Channel</th>
+                    <th>Name</th>
+                    <th>Address / ID</th>
+                    <th>Webhook Ingress Path</th>
+                    <th>Security</th>
+                    <th style="text-align:right;">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="crm-channels-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="crm-panel-card">
+            <div class="crm-strong" style="margin-bottom: 10px;">Cloud Voice &amp; Call Logs</div>
+            <div class="table-container">
+              <table class="data-table">
+                <thead><tr><th>Direction</th><th>From</th><th>Status</th><th>Duration</th><th>Summary</th></tr></thead>
+                <tbody id="crm-calls-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 4: Support Teams & Declarative Workflows -->
+        <div id="crm-pane-automation" class="crm-tab-pane hidden" data-crm-pane="automation">
+          <div class="crm-split-grid">
+            <div class="crm-panel-card">
+              <div class="crm-strong">Support Teams &amp; Capacity Routing</div>
+              <form id="crm-new-team-form" class="crm-inline-form">
+                <input id="crm-team-name" class="crm-input" type="text" placeholder="Team name (e.g. Order Ops)" required>
+                <select id="crm-team-strategy" class="crm-select">
+                  <option value="round_robin">Round Robin</option>
+                  <option value="least_loaded">Least Loaded</option>
+                  <option value="manual">Manual Queue</option>
+                </select>
+                <input id="crm-team-cap" class="crm-input" type="number" min="1" max="200" value="10" placeholder="Max concurrent">
+                <input id="crm-team-sla" class="crm-input" type="number" min="1" placeholder="SLA min">
+                <button type="submit" class="crm-btn">Create Team</button>
+              </form>
+              <form id="crm-add-member-form" class="crm-inline-form">
+                <select id="crm-member-team-id" class="crm-select"><option value="">Select team</option></select>
+                <input id="crm-member-username" class="crm-input" type="text" placeholder="Agent username" required>
+                <button type="submit" class="crm-btn-sm">Assign Agent</button>
+              </form>
+              <div id="crm-teams-list" style="margin-top: 12px;"></div>
+            </div>
+            <div class="crm-panel-card">
+              <div class="crm-strong">Declarative Workflow Rules</div>
+              <form id="crm-new-rule-form" class="crm-inline-form">
+                <input id="crm-rule-name" class="crm-input" type="text" placeholder="Rule name" required>
+                <select id="crm-rule-trigger" class="crm-select">
+                  <option value="conversation.created">conversation.created</option>
+                  <option value="message.inbound">message.inbound</option>
+                  <option value="conversation.handoff">conversation.handoff</option>
+                  <option value="conversation.resolved">conversation.resolved</option>
+                  <option value="order.created">order.created</option>
+                  <option value="sla.warning">sla.warning</option>
+                </select>
+                <input id="crm-rule-cond-field" class="crm-input" type="text" placeholder="Condition field (e.g. channel)">
+                <select id="crm-rule-cond-op" class="crm-select">
+                  <option value="eq">equals</option>
+                  <option value="contains">contains</option>
+                  <option value="gt">&gt;</option>
+                  <option value="gte">&gt;=</option>
+                </select>
+                <input id="crm-rule-cond-val" class="crm-input" type="text" placeholder="Value (e.g. whatsapp)">
+                <select id="crm-rule-act-type" class="crm-select">
+                  <option value="set_priority">set_priority</option>
+                  <option value="add_tags">add_tags</option>
+                  <option value="assign_team">assign_team</option>
+                  <option value="assign_agent">assign_agent</option>
+                  <option value="create_task">create_task</option>
+                  <option value="dispatch_webhook">dispatch_webhook</option>
+                </select>
+                <input id="crm-rule-act-val" class="crm-input" type="text" placeholder="Action value (e.g. urgent)" required>
+                <button type="submit" class="crm-btn">Save Rule</button>
+              </form>
+              <form id="crm-dryrun-form" class="crm-inline-form">
+                <select id="crm-dryrun-trigger" class="crm-select">
+                  <option value="conversation.created">conversation.created</option>
+                  <option value="message.inbound">message.inbound</option>
+                  <option value="conversation.handoff">conversation.handoff</option>
+                  <option value="order.created">order.created</option>
+                </select>
+                <input id="crm-dryrun-context" class="crm-input" type="text" value='{"channel":"whatsapp","message_text":"refund"}' placeholder="Test JSON context">
+                <button type="submit" class="crm-btn-sm">Dry-Run Test</button>
+              </form>
+              <div id="crm-dryrun-result" class="crm-muted" style="margin: 8px 0;"></div>
+              <div id="crm-rules-list"></div>
+            </div>
+          </div>
+          <div class="crm-panel-card">
+            <div class="crm-strong">No-Code AI Custom Actions</div>
+            <form id="crm-new-aitool-form" class="crm-inline-form">
+              <input id="crm-aitool-name" class="crm-input" type="text" placeholder="tool_name (snake_case)" required>
+              <input id="crm-aitool-desc" class="crm-input" type="text" placeholder="Description for AI planner" required>
+              <select id="crm-aitool-method" class="crm-select">
+                <option value="POST">POST</option>
+                <option value="GET">GET</option>
+                <option value="PUT">PUT</option>
+                <option value="PATCH">PATCH</option>
+              </select>
+              <input id="crm-aitool-url" class="crm-input" type="url" placeholder="https://api.merchant.example/action" required>
+              <label class="crm-muted" style="display:inline-flex;align-items:center;gap:4px;"><input id="crm-aitool-confirm" type="checkbox"> Require Confirm</label>
+              <button type="submit" class="crm-btn">Save AI Action</button>
+            </form>
+            <div id="crm-aitools-list" style="margin-top: 10px;"></div>
+          </div>
+        </div>
+
+        <!-- Tab 5: Outbound HMAC Webhooks -->
+        <div id="crm-pane-webhooks" class="crm-tab-pane hidden" data-crm-pane="webhooks">
+          <div id="crm-webhook-secret-banner" class="crm-secret-banner hidden"></div>
+          <div class="crm-panel-card">
+            <div class="crm-strong">Register Outbound Webhook Endpoint (HMAC-SHA256 Signed)</div>
+            <form id="crm-new-webhook-form" class="crm-inline-form">
+              <input id="crm-webhook-name" class="crm-input" type="text" placeholder="Endpoint name (e.g. Shopify ERP Sync)" required>
+              <input id="crm-webhook-url" class="crm-input" type="url" placeholder="https://example.com/webhooks/wrennon" required>
+              <input id="crm-webhook-events" class="crm-input" type="text" placeholder="Events (e.g. conversation.resolved,order.attributed or *)" value="*">
+              <button type="submit" class="crm-btn">Register Webhook</button>
+            </form>
+          </div>
+          <div class="crm-split-grid">
+            <div class="crm-panel-card">
+              <div class="crm-strong" style="margin-bottom: 10px;">Registered Endpoints</div>
+              <div class="table-container">
+                <table class="data-table">
+                  <thead><tr><th>Name</th><th>URL</th><th>Events</th><th>Health</th><th style="text-align:right;">Action</th></tr></thead>
+                  <tbody id="crm-webhooks-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="crm-panel-card">
+              <div class="crm-strong" style="margin-bottom: 10px;">Recent Delivery Logs</div>
+              <div class="table-container">
+                <table class="data-table">
+                  <thead><tr><th>Event</th><th>Status</th><th>Attempts</th><th>Detail</th><th style="text-align:right;">Action</th></tr></thead>
+                  <tbody id="crm-deliveries-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 6: Knowledge Base Documents, Help Center CMS, AI Eval Studio & Ops -->
+        <div id="crm-pane-platform" class="crm-tab-pane hidden" data-crm-pane="platform">
+          <div class="crm-split-grid">
+            <div class="crm-panel-card">
+              <div class="crm-strong">Knowledge Base Vector Documents (PDF / TXT / MD)</div>
+              <form id="crm-kb-upload-form" class="crm-inline-form">
+                <input id="crm-kb-title" class="crm-input" type="text" placeholder="Document title (e.g. 2026 Return Policy)" required>
+                <input id="crm-kb-file" class="crm-input" type="file" accept=".pdf,.txt,.md" required>
+                <button type="submit" class="crm-btn">Upload &amp; Index</button>
+              </form>
+              <div id="crm-kb-docs-list" style="margin-top: 10px;"></div>
+            </div>
+            <div class="crm-panel-card">
+              <div class="crm-list-head" style="margin-top:0;">
+                <div class="crm-strong">System Uptime Watchdog &amp; Backups</div>
+                <div class="crm-chip-row">
+                  <button type="button" class="crm-btn-sm" data-crm-action="ops-probe">Run Probe</button>
+                  <button type="button" class="crm-btn-sm" data-crm-action="ops-backup">Backup Now</button>
+                </div>
+              </div>
+              <div id="crm-ops-monitoring" style="margin-top: 10px;"></div>
+            </div>
+          </div>
+          <div class="crm-split-grid">
+            <div class="crm-panel-card">
+              <div class="crm-strong">Dynamic Help Center CMS</div>
+              <form id="crm-new-article-form" class="crm-inline-form">
+                <input id="crm-art-title" class="crm-input" type="text" placeholder="Article title" required>
+                <input id="crm-art-category" class="crm-input" type="text" placeholder="Category (e.g. Returns)" value="General" required>
+                <input id="crm-art-body" class="crm-input" type="text" placeholder="Markdown / article content" required>
+                <button type="submit" class="crm-btn">Publish Article</button>
+              </form>
+              <div id="crm-articles-list" style="margin-top: 10px;"></div>
+            </div>
+            <div class="crm-panel-card">
+              <div class="crm-strong">AI Safety &amp; Eval Studio</div>
+              <form id="crm-eval-run-form" class="crm-inline-form">
+                <select id="crm-eval-mode" class="crm-select">
+                  <option value="fast">Fast Deterministic Guardrail Suite (Instant)</option>
+                  <option value="live">Live LLM Regression Suite (Uses LLM API)</option>
+                </select>
+                <button type="submit" class="crm-btn">Run Evaluation</button>
+              </form>
+              <div id="crm-eval-results" style="margin-top: 10px;"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   </div> <!-- /dashboard -->
 
-    <!-- ========================================================== -->
-  <!-- Google Antigravity 2.0 Studio - Executive Settings Modal    -->
   <!-- ========================================================== -->
-  <div id="settings-modal" class="settings-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+  <!-- Workspace Settings                                         -->
+  <!-- ========================================================== -->
+  <div id="settings-modal" class="settings-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title" aria-describedby="settings-modal-description">
     <div class="settings-modal-card ag-studio-modal">
-      
+
       <!-- Executive Header Bar -->
       <header class="ag-modal-header">
         <div class="ag-header-left">
           <div class="ag-header-brand">
-            <div class="ag-header-icon">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <div class="ag-header-icon" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="12" cy="12" r="3"></circle>
                 <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
               </svg>
             </div>
             <div class="ag-title-row">
-              <h2 id="settings-modal-title" class="ag-modal-title">Settings</h2>
-              <span class="ag-version-badge">v2.4</span>
+              <div>
+                <h2 id="settings-modal-title" class="ag-modal-title">Workspace Settings</h2>
+                <p id="settings-modal-description" class="ag-modal-subtitle">Customize your workstation, notifications, AI copilot, and security.</p>
+              </div>
             </div>
           </div>
         </div>
 
-        <!-- Center: Scope Switcher (User vs Workspace) -->
-        <div class="ag-header-center">
-          <div class="ag-scope-switcher" role="tablist">
-            <button type="button" class="ag-scope-btn active" data-scope="global" role="tab" aria-selected="true" title="User / Global Preferences">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
-              <span>User</span>
-            </button>
-            <button type="button" class="ag-scope-btn" data-scope="workspace" role="tab" aria-selected="false" title="Workspace Preferences">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
-              <span>Workspace</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Right: Integrated Live Search Bar + Close Button -->
         <div class="ag-header-right">
           <div class="ag-search-container">
-            <svg class="ag-search-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-            <input type="text" id="settings-search-input" placeholder="Search preferences..." autocomplete="off" spellcheck="false">
-            <kbd class="ag-kbd-shortcut">⌘K</kbd>
+            <svg class="ag-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+            <input type="search" id="settings-search-input" placeholder="Search settings..." aria-label="Search settings" autocomplete="off" spellcheck="false">
+            <button type="button" id="settings-search-clear" class="ag-search-clear hidden" aria-label="Clear search">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
+            <kbd id="settings-search-kbd" class="ag-kbd-shortcut">Ctrl F</kbd>
           </div>
-          <button id="settings-modal-close-btn" class="ag-close-btn" aria-label="Close settings" title="Close (ESC)" onclick="window.closeSettingsModal()">
+          <button type="button" id="settings-modal-close-btn" class="ag-close-btn" aria-label="Close settings" title="Close (Esc)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
           </button>
         </div>
       </header>
 
-      <!-- Modal Body (Two-Column Split: Navigation Rail + Content Area) -->
+      <!-- Modal Body -->
       <div class="ag-modal-body">
-        
-        <!-- Left Navigation Sidebar -->
+
+        <!-- Left Navigation Rail -->
         <nav class="ag-sidebar-nav" aria-label="Settings Navigation">
-          <div class="ag-nav-group-label">PREFERENCES</div>
+          <div class="ag-nav-group-label">WORKSPACE</div>
           <button type="button" class="settings-nav-item ag-nav-item active" data-settings-tab="appearance">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><path d="m4.93 4.93 4.24 4.24"></path><path d="m14.83 9.17 4.24-4.24"></path><path d="m14.83 14.83 4.24 4.24"></path><path d="m9.17 14.83-4.24 4.24"></path></svg>
-            <span>Appearance & Themes</span>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><path d="M12 3v18"></path><path d="M12 8l6.5-3.5"></path><path d="M12 13l7-3.5"></path><path d="M12 18l5.5-2.8"></path></svg>
+            <span>Appearance</span>
+          </button>
+          <button type="button" class="settings-nav-item ag-nav-item" data-settings-tab="workspace">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"></rect><path d="M9 4v16"></path><path d="M13 9h4"></path><path d="M13 13h4"></path></svg>
+            <span>Inbox &amp; Composer</span>
           </button>
           <button type="button" class="settings-nav-item ag-nav-item" data-settings-tab="notifications">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg>
-            <span>Notifications & Audio</span>
+            <span>Notifications</span>
           </button>
 
-          <div class="ag-nav-group-label">INTELLIGENCE & ENGINE</div>
+          <div class="ag-nav-group-label">INTELLIGENCE &amp; SPEED</div>
           <button type="button" class="settings-nav-item ag-nav-item" data-settings-tab="ai-copilot">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
-            <span>Model & AI Engine</span>
-          </button>
-          <button type="button" class="settings-nav-item ag-nav-item" data-settings-tab="execution">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
-            <span>Tool Policies & Sandbox</span>
+            <span>AI Copilot</span>
           </button>
           <button type="button" class="settings-nav-item ag-nav-item" data-settings-tab="shortcuts">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"></rect><path d="M6 8h.01"></path><path d="M10 8h.01"></path><path d="M14 8h.01"></path><path d="M18 8h.01"></path><path d="M8 12h.01"></path><path d="M12 12h.01"></path><path d="M16 12h.01"></path><path d="M7 16h10"></path></svg>
             <span>Keyboard Shortcuts</span>
           </button>
 
-          <div class="ag-nav-group-label">ACCESS & ACCOUNT</div>
+          <div class="ag-nav-group-label">ADMIN &amp; SECURITY</div>
           <button type="button" class="settings-nav-item ag-nav-item" data-settings-tab="api-keys">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path></svg>
-            <span>Developer & API Keys</span>
+            <span>API Keys</span>
           </button>
           <button type="button" class="settings-nav-item ag-nav-item" data-settings-tab="account">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
-            <span>Account & Workspace</span>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="M9 12l2 2 4-4"></path></svg>
+            <span>Account &amp; Security</span>
+          </button>
+
+          <div class="ag-sidebar-spacer"></div>
+          <button type="button" id="settings-admin-shortcut" class="ag-nav-item ag-nav-utility hidden">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"></path><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+            <span>Admin Console</span>
+            <svg class="ag-ext-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
           </button>
         </nav>
 
-        <!-- Right Content Area -->
+        <!-- Right Content Panels -->
         <main class="ag-content-area" id="settings-content-container">
 
           <!-- ============================================== -->
-          <!-- PANEL 1: Appearance & Themes                  -->
+          <!-- PANEL 1: Appearance & Themes                   -->
           <!-- ============================================== -->
           <div class="settings-panel active" data-settings-panel="appearance">
             <div class="ag-panel-heading">
-              <h3 class="ag-panel-title">Appearance & Color Themes</h3>
-              <p class="ag-panel-desc">Customize the workspace color themes and storefront customer widget palette.</p>
+              <h3 class="ag-panel-title">Appearance &amp; Themes</h3>
+              <p class="ag-panel-desc">Choose your workspace color system, conversation density, and customer widget appearance.</p>
             </div>
 
-            <!-- Workspace Theme Palettes (Linear Swatches) -->
-            <div class="ag-group-label">WORKSPACE THEME PALETTES</div>
-            <div class="ag-theme-grid">
-              
-              <!-- 1. Dark Matte OLED -->
-              <button type="button" class="settings-theme-card ag-theme-card theme-option" data-theme-value="dark-matte">
-                <div class="theme-swatch-canvas theme-canvas-matte">
-                  <div class="theme-swatch-top">
-                    <span class="theme-swatch-chip"></span>
-                    <span class="theme-swatch-accent cyan"></span>
-                  </div>
-                  <div class="theme-swatch-columns">
-                    <div class="theme-swatch-bar"></div>
-                    <div class="theme-swatch-content">
-                      <div class="theme-swatch-line line-1"></div>
-                      <div class="theme-swatch-line line-2"></div>
-                      <div class="theme-swatch-pill cyan"></div>
-                    </div>
-                  </div>
-                </div>
-                <div class="ag-theme-caption">
-                  <div class="ag-theme-info">
-                    <span class="ag-theme-title">Dark Matte</span>
-                    <span class="ag-theme-tag">OLED Black • Cyan Accent</span>
-                  </div>
-                  <span class="ag-theme-check-badge">✓</span>
-                </div>
-              </button>
-
-              <!-- 2. Chrome Slate -->
-              <button type="button" class="settings-theme-card ag-theme-card theme-option" data-theme-value="dark-chrome-grey">
-                <div class="theme-swatch-canvas theme-canvas-slate">
-                  <div class="theme-swatch-top">
-                    <span class="theme-swatch-chip"></span>
-                    <span class="theme-swatch-accent blue"></span>
-                  </div>
-                  <div class="theme-swatch-columns">
-                    <div class="theme-swatch-bar"></div>
-                    <div class="theme-swatch-content">
-                      <div class="theme-swatch-line line-1"></div>
-                      <div class="theme-swatch-line line-2"></div>
-                      <div class="theme-swatch-pill blue"></div>
-                    </div>
-                  </div>
-                </div>
-                <div class="ag-theme-caption">
-                  <div class="ag-theme-info">
-                    <span class="ag-theme-title">Chrome Slate</span>
-                    <span class="ag-theme-tag">Studio Slate • Electric Blue</span>
-                  </div>
-                  <span class="ag-theme-check-badge">✓</span>
-                </div>
-              </button>
-
-              <!-- 3. Viridian Cyber -->
-              <button type="button" class="settings-theme-card ag-theme-card theme-option" data-theme-value="dark-viridian">
-                <div class="theme-swatch-canvas theme-canvas-viridian">
-                  <div class="theme-swatch-top">
-                    <span class="theme-swatch-chip"></span>
-                    <span class="theme-swatch-accent emerald"></span>
-                  </div>
-                  <div class="theme-swatch-columns">
-                    <div class="theme-swatch-bar"></div>
-                    <div class="theme-swatch-content">
-                      <div class="theme-swatch-line line-1"></div>
-                      <div class="theme-swatch-line line-2"></div>
-                      <div class="theme-swatch-pill emerald"></div>
-                    </div>
-                  </div>
-                </div>
-                <div class="ag-theme-caption">
-                  <div class="ag-theme-info">
-                    <span class="ag-theme-title">Viridian Cyber</span>
-                    <span class="ag-theme-tag">Emerald Night • Cyber Mint</span>
-                  </div>
-                  <span class="ag-theme-check-badge">✓</span>
-                </div>
-              </button>
-
-              <!-- 4. Porcelain Mono -->
-              <button type="button" class="settings-theme-card ag-theme-card theme-option" data-theme-value="light-mono">
-                <div class="theme-swatch-canvas theme-canvas-porcelain">
-                  <div class="theme-swatch-top">
-                    <span class="theme-swatch-chip"></span>
-                    <span class="theme-swatch-accent dark"></span>
-                  </div>
-                  <div class="theme-swatch-columns">
-                    <div class="theme-swatch-bar"></div>
-                    <div class="theme-swatch-content">
-                      <div class="theme-swatch-line line-1"></div>
-                      <div class="theme-swatch-line line-2"></div>
-                      <div class="theme-swatch-pill dark"></div>
-                    </div>
-                  </div>
-                </div>
-                <div class="ag-theme-caption">
-                  <div class="ag-theme-info">
-                    <span class="ag-theme-title">Porcelain Mono</span>
-                    <span class="ag-theme-tag">Clean White • High Contrast</span>
-                  </div>
-                  <span class="ag-theme-check-badge">✓</span>
-                </div>
-              </button>
-            </div>
-
-            <!-- Grouped Setting Container: Display & Canvas -->
-            <div class="ag-group-label" style="margin-top: 24px;">CANVAS & WORKSPACE DISPLAY</div>
-            <div class="ag-settings-group">
-              
+            <div class="ag-group-label">COLOR SYSTEM</div>
+            <div class="ag-settings-group ag-system-banner-group">
               <div class="ag-setting-row">
                 <div class="ag-setting-info">
-                  <div class="ag-setting-title">Follow Operating System Theme</div>
-                  <div class="ag-setting-desc">Automatically switch between dark and light modes based on your OS schedule.</div>
+                  <div class="ag-setting-title">Match Operating System</div>
+                  <div class="ag-setting-desc">Automatically switch between Soft Mono (Light) and Matte Black (Dark) based on your OS preference. <span id="settings-system-resolved-label" class="ag-inline-meta"></span></div>
                 </div>
                 <div class="ag-setting-control">
                   <button type="button" class="ag-system-pill theme-option" data-theme-value="system">
@@ -1687,122 +1886,230 @@
                   </button>
                 </div>
               </div>
+            </div>
 
+            <div class="ag-theme-grid ag-theme-grid--6">
+              <!-- Light 1: Soft Mono -->
+              <button type="button" class="settings-theme-card ag-theme-card theme-option" data-theme-value="light-mono">
+                <div class="theme-swatch-canvas theme-canvas-light-mono">
+                  <div class="theme-swatch-top">
+                    <span class="theme-swatch-chip"></span>
+                    <span class="theme-swatch-accent"></span>
+                  </div>
+                  <div class="theme-swatch-columns">
+                    <div class="theme-swatch-bar"></div>
+                    <div class="theme-swatch-content">
+                      <div class="theme-swatch-line line-1"></div>
+                      <div class="theme-swatch-line line-2"></div>
+                      <div class="theme-swatch-pill"></div>
+                    </div>
+                  </div>
+                </div>
+                <div class="ag-theme-caption">
+                  <div class="ag-theme-info">
+                    <span class="ag-theme-title">Soft Mono <span class="ag-theme-mode-pill">Light</span></span>
+                    <span class="ag-theme-tag">Studio White • Graphite</span>
+                  </div>
+                  <span class="ag-theme-check-badge" aria-hidden="true">✓</span>
+                </div>
+              </button>
+
+              <!-- Light 2: Chrome Grey -->
+              <button type="button" class="settings-theme-card ag-theme-card theme-option" data-theme-value="light-chrome-grey">
+                <div class="theme-swatch-canvas theme-canvas-light-grey">
+                  <div class="theme-swatch-top">
+                    <span class="theme-swatch-chip"></span>
+                    <span class="theme-swatch-accent"></span>
+                  </div>
+                  <div class="theme-swatch-columns">
+                    <div class="theme-swatch-bar"></div>
+                    <div class="theme-swatch-content">
+                      <div class="theme-swatch-line line-1"></div>
+                      <div class="theme-swatch-line line-2"></div>
+                      <div class="theme-swatch-pill"></div>
+                    </div>
+                  </div>
+                </div>
+                <div class="ag-theme-caption">
+                  <div class="ag-theme-info">
+                    <span class="ag-theme-title">Chrome Grey <span class="ag-theme-mode-pill">Light</span></span>
+                    <span class="ag-theme-tag">Cool Slate • Cobalt Blue</span>
+                  </div>
+                  <span class="ag-theme-check-badge" aria-hidden="true">✓</span>
+                </div>
+              </button>
+
+              <!-- Light 3: Viridian -->
+              <button type="button" class="settings-theme-card ag-theme-card theme-option" data-theme-value="light-viridian">
+                <div class="theme-swatch-canvas theme-canvas-light-viridian">
+                  <div class="theme-swatch-top">
+                    <span class="theme-swatch-chip"></span>
+                    <span class="theme-swatch-accent"></span>
+                  </div>
+                  <div class="theme-swatch-columns">
+                    <div class="theme-swatch-bar"></div>
+                    <div class="theme-swatch-content">
+                      <div class="theme-swatch-line line-1"></div>
+                      <div class="theme-swatch-line line-2"></div>
+                      <div class="theme-swatch-pill"></div>
+                    </div>
+                  </div>
+                </div>
+                <div class="ag-theme-caption">
+                  <div class="ag-theme-info">
+                    <span class="ag-theme-title">Viridian <span class="ag-theme-mode-pill">Light</span></span>
+                    <span class="ag-theme-tag">Mineral Sage • Forest</span>
+                  </div>
+                  <span class="ag-theme-check-badge" aria-hidden="true">✓</span>
+                </div>
+              </button>
+
+              <!-- Dark 1: Matte Black -->
+              <button type="button" class="settings-theme-card ag-theme-card theme-option" data-theme-value="dark-matte">
+                <div class="theme-swatch-canvas theme-canvas-dark-matte">
+                  <div class="theme-swatch-top">
+                    <span class="theme-swatch-chip"></span>
+                    <span class="theme-swatch-accent"></span>
+                  </div>
+                  <div class="theme-swatch-columns">
+                    <div class="theme-swatch-bar"></div>
+                    <div class="theme-swatch-content">
+                      <div class="theme-swatch-line line-1"></div>
+                      <div class="theme-swatch-line line-2"></div>
+                      <div class="theme-swatch-pill"></div>
+                    </div>
+                  </div>
+                </div>
+                <div class="ag-theme-caption">
+                  <div class="ag-theme-info">
+                    <span class="ag-theme-title">Matte Black <span class="ag-theme-mode-pill">Dark</span></span>
+                    <span class="ag-theme-tag">Carbon OLED • Crisp Silver</span>
+                  </div>
+                  <span class="ag-theme-check-badge" aria-hidden="true">✓</span>
+                </div>
+              </button>
+
+              <!-- Dark 2: Chrome Grey -->
+              <button type="button" class="settings-theme-card ag-theme-card theme-option" data-theme-value="dark-chrome-grey">
+                <div class="theme-swatch-canvas theme-canvas-dark-grey">
+                  <div class="theme-swatch-top">
+                    <span class="theme-swatch-chip"></span>
+                    <span class="theme-swatch-accent"></span>
+                  </div>
+                  <div class="theme-swatch-columns">
+                    <div class="theme-swatch-bar"></div>
+                    <div class="theme-swatch-content">
+                      <div class="theme-swatch-line line-1"></div>
+                      <div class="theme-swatch-line line-2"></div>
+                      <div class="theme-swatch-pill"></div>
+                    </div>
+                  </div>
+                </div>
+                <div class="ag-theme-caption">
+                  <div class="ag-theme-info">
+                    <span class="ag-theme-title">Chrome Grey <span class="ag-theme-mode-pill">Dark</span></span>
+                    <span class="ag-theme-tag">Charcoal Slate • Sky Blue</span>
+                  </div>
+                  <span class="ag-theme-check-badge" aria-hidden="true">✓</span>
+                </div>
+              </button>
+
+              <!-- Dark 3: Viridian -->
+              <button type="button" class="settings-theme-card ag-theme-card theme-option" data-theme-value="dark-viridian">
+                <div class="theme-swatch-canvas theme-canvas-dark-viridian">
+                  <div class="theme-swatch-top">
+                    <span class="theme-swatch-chip"></span>
+                    <span class="theme-swatch-accent"></span>
+                  </div>
+                  <div class="theme-swatch-columns">
+                    <div class="theme-swatch-bar"></div>
+                    <div class="theme-swatch-content">
+                      <div class="theme-swatch-line line-1"></div>
+                      <div class="theme-swatch-line line-2"></div>
+                      <div class="theme-swatch-pill"></div>
+                    </div>
+                  </div>
+                </div>
+                <div class="ag-theme-caption">
+                  <div class="ag-theme-info">
+                    <span class="ag-theme-title">Viridian <span class="ag-theme-mode-pill">Dark</span></span>
+                    <span class="ag-theme-tag">Deep Pine • Mint Accent</span>
+                  </div>
+                  <span class="ag-theme-check-badge" aria-hidden="true">✓</span>
+                </div>
+              </button>
+            </div>
+
+            <div class="ag-group-label">DISPLAY &amp; STOREFRONT WIDGET</div>
+            <div class="ag-settings-group">
               <div class="ag-setting-row">
                 <div class="ag-setting-info">
-                  <div class="ag-setting-title">Storefront Customer Widget Palette</div>
-                  <div class="ag-setting-desc">Theme mode applied to the customer-facing chat launcher on Wrennon storefront.</div>
+                  <div class="ag-setting-title">Inbox Density</div>
+                  <div class="ag-setting-desc">Adjust spacing across the conversation queue and message transcript stream.</div>
                 </div>
                 <div class="ag-setting-control">
-                  <div class="ag-segmented-pills">
-                    <button type="button" class="ag-seg-pill active widget-theme-btn" data-widget-theme="adaptive">Adaptive</button>
-                    <button type="button" class="ag-seg-pill widget-theme-btn" data-widget-theme="dark">Obsidian Dark</button>
-                    <button type="button" class="ag-seg-pill widget-theme-btn" data-widget-theme="crisp">Crisp Light</button>
+                  <div class="ag-segmented-pills" role="group" aria-label="Inbox density">
+                    <button type="button" class="ag-seg-pill density-btn active" data-density="comfortable">Comfortable</button>
+                    <button type="button" class="ag-seg-pill density-btn" data-density="compact">Compact</button>
                   </div>
                 </div>
               </div>
 
-            </div>
-          </div>
-
-          <!-- ============================================== -->
-          <!-- PANEL 2: Model & AI Engine (ai-copilot)        -->
-          <!-- ============================================== -->
-          <div class="settings-panel" data-settings-panel="ai-copilot">
-            <div class="ag-panel-heading">
-              <h3 class="ag-panel-title">Model Selection & AI Engine</h3>
-              <p class="ag-panel-desc">Configure the active Gemini LLM reasoning model, inference parameters, and copilot autocomplete.</p>
-            </div>
-
-            <div class="ag-group-label">INFERENCE ENGINE & REASONING</div>
-            <div class="ag-settings-group">
-              
               <div class="ag-setting-row">
                 <div class="ag-setting-info">
-                  <div class="ag-setting-title">Active AI Model</div>
-                  <div class="ag-setting-desc">Primary Gemini intelligence model powering real-time conversation triage and tool calls.</div>
+                  <div class="ag-setting-title">Storefront Chat Widget Theme</div>
+                  <div class="ag-setting-desc">Default color theme applied to the customer-facing chat widget previewed on this browser.</div>
                 </div>
                 <div class="ag-setting-control">
-                  <select id="settings-model-select" class="ag-select-field">
-                    <option value="gemini-2.5-flash" selected>Gemini 2.5 Flash Tiered (Default • Fast)</option>
-                    <option value="gemini-2.5-pro">Gemini 2.5 Pro (Deep Reasoning • Complex)</option>
-                    <option value="gemini-next-preview">Gemini Next-Gen Preview (Experimental)</option>
-                  </select>
-                </div>
-              </div>
-
-              <div class="ag-setting-row">
-                <div class="ag-setting-info">
-                  <div class="ag-setting-title">Native Context Window</div>
-                  <div class="ag-setting-desc">Multi-turn context allocated for ticket transcript history, customer metadata, and order items.</div>
-                </div>
-                <div class="ag-setting-control">
-                  <span class="ag-pill-tag cyan">1,000,000 Tokens (1M Native)</span>
-                </div>
-              </div>
-
-              <div class="ag-setting-row">
-                <div class="ag-setting-info">
-                  <div class="ag-setting-title">AI Copilot Response Drafts</div>
-                  <div class="ag-setting-desc">Automatically generate one-click response suggestions upon receiving customer queries.</div>
-                </div>
-                <div class="ag-setting-control">
-                  <label class="ag-toggle-switch">
-                    <input type="checkbox" id="settings-suggestions-switch" checked>
-                    <span class="ag-toggle-slider"></span>
-                  </label>
-                </div>
-              </div>
-
-              <div class="ag-setting-row">
-                <div class="ag-setting-info">
-                  <div class="ag-setting-title">Smart Macro Autocomplete (Tab)</div>
-                  <div class="ag-setting-desc">Press Tab in the composer to accept action macro suggestions and fast replies.</div>
-                </div>
-                <div class="ag-setting-control">
-                  <label class="ag-toggle-switch">
-                    <input type="checkbox" id="settings-macro-autocomplete" checked>
-                    <span class="ag-toggle-slider"></span>
-                  </label>
-                </div>
-              </div>
-
-            </div>
-          </div>
-
-          <!-- ============================================== -->
-          <!-- PANEL 3: Tool Policies & Sandbox (execution)   -->
-          <!-- ============================================== -->
-          <div class="settings-panel" data-settings-panel="execution">
-            <div class="ag-panel-heading">
-              <h3 class="ag-panel-title">Tool Execution & Sandbox Policies</h3>
-              <p class="ag-panel-desc">Define autonomous permission boundaries, execution sandboxing, and live viewport streaming.</p>
-            </div>
-
-            <div class="ag-group-label">TOOL EXECUTION & SECURITY POLICIES</div>
-            <div class="ag-settings-group">
-              
-              <div class="ag-setting-row">
-                <div class="ag-setting-info">
-                  <div class="ag-setting-title">Tool Execution Policy</div>
-                  <div class="ag-setting-desc">Controls whether agent actions (database lookups, order refunds, status updates) execute autonomously.</div>
-                </div>
-                <div class="ag-setting-control">
-                  <div class="ag-segmented-pills">
-                    <button type="button" class="ag-seg-pill active" data-policy="always">Always Proceed</button>
-                    <button type="button" class="ag-seg-pill" data-policy="review">Request Review</button>
-                    <button type="button" class="ag-seg-pill" data-policy="strict">Strict Sandbox</button>
+                  <div class="ag-segmented-pills" role="group" aria-label="Storefront chat widget theme">
+                    <button type="button" class="ag-seg-pill widget-theme-btn active" data-widget-theme="widget-default">Auto</button>
+                    <button type="button" class="ag-seg-pill widget-theme-btn" data-widget-theme="widget-light">Light</button>
+                    <button type="button" class="ag-seg-pill widget-theme-btn" data-widget-theme="widget-dark">Dark</button>
+                    <button type="button" class="ag-seg-pill widget-theme-btn" data-widget-theme="widget-crisp">Crisp</button>
                   </div>
                 </div>
               </div>
+            </div>
+          </div>
 
+          <!-- ============================================== -->
+          <!-- PANEL 2: Inbox & Composer (workspace)          -->
+          <!-- ============================================== -->
+          <div class="settings-panel" data-settings-panel="workspace">
+            <div class="ag-panel-heading">
+              <h3 class="ag-panel-title">Inbox &amp; Composer</h3>
+              <p class="ag-panel-desc">Control timestamp formatting, message streaming scroll behavior, macros, and ticket triage safety.</p>
+            </div>
+
+            <div class="ag-group-label">TIME &amp; REGIONAL DISPLAY</div>
+            <div class="ag-settings-group">
               <div class="ag-setting-row">
                 <div class="ag-setting-info">
-                  <div class="ag-setting-title">Auto-Scroll on Live Agent Output</div>
-                  <div class="ag-setting-desc">Keep chat viewport continuously anchored to live WebSocket message arrivals.</div>
+                  <div class="ag-setting-title">Timestamp Clock Format</div>
+                  <div class="ag-setting-desc">Applied across message bubbles, sidebar conversation times, and resolved badges.</div>
+                  <div class="ag-clock-preview-row">
+                    <span class="ag-clock-pill" id="settings-live-clock">—</span>
+                    <span class="ag-timezone-text" id="settings-live-timezone">—</span>
+                  </div>
                 </div>
                 <div class="ag-setting-control">
-                  <label class="ag-toggle-switch">
+                  <div class="ag-segmented-pills" role="group" aria-label="Clock format">
+                    <button type="button" class="ag-seg-pill time-format-option active" data-time-format="12h">12-hour (PM)</button>
+                    <button type="button" class="ag-seg-pill time-format-option" data-time-format="24h">24-hour</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="ag-group-label">CONVERSATION &amp; COMPOSER WORKFLOW</div>
+            <div class="ag-settings-group">
+              <div class="ag-setting-row">
+                <div class="ag-setting-info">
+                  <div class="ag-setting-title">Auto-Scroll on Incoming Messages</div>
+                  <div class="ag-setting-desc">Automatically jump to the bottom when new customer replies arrive while viewing a thread.</div>
+                </div>
+                <div class="ag-setting-control">
+                  <label class="ag-toggle-switch" aria-label="Auto-Scroll on Incoming Messages">
                     <input type="checkbox" id="settings-autoscroll-toggle" checked>
                     <span class="ag-toggle-slider"></span>
                   </label>
@@ -1811,37 +2118,61 @@
 
               <div class="ag-setting-row">
                 <div class="ag-setting-info">
-                  <div class="ag-setting-title">Terminal & Script Sandbox Mode</div>
-                  <div class="ag-setting-desc">Run backend scripts inside a restricted container environment to isolate workspace storage.</div>
+                  <div class="ag-setting-title">Slash (/) Macros &amp; @Mention Popups</div>
+                  <div class="ag-setting-desc">Show instant autocomplete menus when typing <kbd class="ag-inline-kbd">/</kbd> for saved replies or <kbd class="ag-inline-kbd">@</kbd> in internal notes. Press <kbd class="ag-inline-kbd">Tab</kbd> or <kbd class="ag-inline-kbd">Enter</kbd> to insert.</div>
                 </div>
                 <div class="ag-setting-control">
-                  <span class="ag-pill-tag green">Sandbox Active</span>
+                  <label class="ag-toggle-switch" aria-label="Slash Macros and Mention Popups">
+                    <input type="checkbox" id="settings-macro-autocomplete" checked>
+                    <span class="ag-toggle-slider"></span>
+                  </label>
                 </div>
               </div>
 
+              <div class="ag-setting-row">
+                <div class="ag-setting-info">
+                  <div class="ag-setting-title">Confirm Before Resolving Conversation</div>
+                  <div class="ag-setting-desc">Require a confirmation prompt before closing a conversation to prevent accidental resolution.</div>
+                </div>
+                <div class="ag-setting-control">
+                  <label class="ag-toggle-switch" aria-label="Confirm Before Resolving Conversation">
+                    <input type="checkbox" id="settings-confirm-resolve-toggle">
+                    <span class="ag-toggle-slider"></span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="ag-setting-row">
+                <div class="ag-setting-info">
+                  <div class="ag-setting-title">Bulk Conversation Triage</div>
+                  <div class="ag-setting-desc">Select multiple conversations in the inbox sidebar to assign, update priority, or resolve in batches.</div>
+                </div>
+                <div class="ag-setting-control">
+                  <button type="button" id="settings-toggle-bulk-btn" class="ag-secondary-btn">Enable Multi-Select</button>
+                </div>
+              </div>
             </div>
           </div>
 
           <!-- ============================================== -->
-          <!-- PANEL 4: Notifications & Audio (notifications) -->
+          <!-- PANEL 3: Notifications & Audio (notifications) -->
           <!-- ============================================== -->
           <div class="settings-panel" data-settings-panel="notifications">
             <div class="ag-panel-heading">
-              <h3 class="ag-panel-title">Notifications & Audio Alerts</h3>
-              <p class="ag-panel-desc">Configure sound chimes for incoming customer chats and urgent triage alerts.</p>
+              <h3 class="ag-panel-title">Notifications &amp; Alerts</h3>
+              <p class="ag-panel-desc">Configure audio chimes for inbound customer replies, urgent escalations, and OS desktop alerts.</p>
             </div>
 
             <div class="ag-group-label">AUDIO CHIMES</div>
             <div class="ag-settings-group">
-              
               <div class="ag-setting-row">
                 <div class="ag-setting-info">
-                  <div class="ag-setting-title">Customer Message Inbound Sound</div>
-                  <div class="ag-setting-desc">Play a gentle auditory chime whenever a customer submits a new message.</div>
+                  <div class="ag-setting-title">Inbound Customer Message Chime</div>
+                  <div class="ag-setting-desc">Play a subtle 3-note chime whenever a customer sends a new message.</div>
                 </div>
-                <div class="ag-setting-control" style="display: flex; align-items: center; gap: 10px;">
+                <div class="ag-setting-control">
                   <button type="button" id="settings-test-chime-btn" class="ag-secondary-btn">Test Sound</button>
-                  <label class="ag-toggle-switch">
+                  <label class="ag-toggle-switch" aria-label="Inbound Customer Message Chime">
                     <input type="checkbox" id="settings-sound-toggle" checked>
                     <span class="ag-toggle-slider"></span>
                   </label>
@@ -1850,33 +2181,111 @@
 
               <div class="ag-setting-row">
                 <div class="ag-setting-info">
-                  <div class="ag-setting-title">Urgent Escalation Chime</div>
-                  <div class="ag-setting-desc">Play high-priority alert chime when a ticket receives an urgent priority escalation.</div>
+                  <div class="ag-setting-title">Urgent Escalation &amp; Handoff Chime</div>
+                  <div class="ag-setting-desc">Play a distinct alert tone when a ticket escalates to a human agent or breaches urgent priority.</div>
                 </div>
-                <div class="ag-setting-control" style="display: flex; align-items: center; gap: 10px;">
+                <div class="ag-setting-control">
                   <button type="button" id="settings-test-urgent-chime-btn" class="ag-secondary-btn">Test Alert</button>
-                  <label class="ag-toggle-switch">
+                  <label class="ag-toggle-switch" aria-label="Urgent Escalation Chime">
                     <input type="checkbox" id="settings-urgent-sound-toggle" checked>
                     <span class="ag-toggle-slider"></span>
                   </label>
                 </div>
               </div>
-
             </div>
 
-            <div class="ag-group-label" style="margin-top: 24px;">SYSTEM DESKTOP NOTIFICATIONS</div>
+            <div class="ag-group-label">SYSTEM DESKTOP NOTIFICATIONS</div>
             <div class="ag-settings-group">
-              
               <div class="ag-setting-row">
                 <div class="ag-setting-info">
-                  <div class="ag-setting-title">Browser Desktop Alerts</div>
-                  <div class="ag-setting-desc">Display OS-level notifications when customer messages arrive while the window is in the background.</div>
+                  <div class="ag-setting-title">
+                    <span>Browser Desktop Alerts</span>
+                    <span id="settings-desktop-notif-badge" class="ag-status-pill">
+                      <span id="settings-desktop-notif-text">Checking...</span>
+                    </span>
+                  </div>
+                  <div class="ag-setting-desc">Display native OS notifications when customer messages arrive while this tab is in the background.</div>
                 </div>
                 <div class="ag-setting-control">
-                  <button type="button" id="settings-req-desktop-notif-btn" class="ag-secondary-btn">Request OS Permission</button>
+                  <button type="button" id="settings-test-desktop-notif-btn" class="ag-secondary-btn hidden">Send Test</button>
+                  <button type="button" id="settings-req-desktop-notif-btn" class="ag-secondary-btn">Enable Alerts</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ============================================== -->
+          <!-- PANEL 4: AI Copilot (ai-copilot)               -->
+          <!-- ============================================== -->
+          <div class="settings-panel" data-settings-panel="ai-copilot">
+            <div class="ag-panel-heading">
+              <h3 class="ag-panel-title">AI Copilot &amp; Assist</h3>
+              <p class="ag-panel-desc">Manage server-synced reply suggestions, draft insertion behavior, and built-in data protection guardrails.</p>
+            </div>
+
+            <div class="ag-group-label">AGENT ASSISTANCE</div>
+            <div class="ag-settings-group">
+              <div class="ag-setting-row">
+                <div class="ag-setting-info">
+                  <div class="ag-setting-title">
+                    <span>AI Copilot Suggestions</span>
+                    <span id="settings-suggestions-status-pill" class="ag-status-pill ag-status-pill--accent">Synced</span>
+                  </div>
+                  <div class="ag-setting-desc">Enable one-click AI suggested replies and contextual actions synced directly to your agent profile.</div>
+                </div>
+                <div class="ag-setting-control">
+                  <label class="ag-toggle-switch" aria-label="AI Copilot Suggestions">
+                    <input type="checkbox" id="settings-suggestions-switch" checked>
+                    <span class="ag-toggle-slider"></span>
+                  </label>
                 </div>
               </div>
 
+              <div class="ag-setting-row">
+                <div class="ag-setting-info">
+                  <div class="ag-setting-title">Suggestion Draft Insertion</div>
+                  <div class="ag-setting-desc">Choose whether accepting an AI Copilot suggestion replaces the current composer text or appends below it.</div>
+                </div>
+                <div class="ag-setting-control">
+                  <div class="ag-segmented-pills" role="group" aria-label="Suggestion draft insertion mode">
+                    <button type="button" class="ag-seg-pill copilot-mode-btn active" data-copilot-mode="replace">Replace Draft</button>
+                    <button type="button" class="ag-seg-pill copilot-mode-btn" data-copilot-mode="append">Append</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="ag-group-label">BUILT-IN GUARDRAILS</div>
+            <div class="ag-settings-group">
+              <div class="ag-setting-row">
+                <div class="ag-setting-info">
+                  <div class="ag-setting-title">Automatic PII Redaction</div>
+                  <div class="ag-setting-desc">Customer personal identifiers are masked server-side before transcripts reach Copilot inference.</div>
+                </div>
+                <div class="ag-setting-control">
+                  <span class="ag-pill-tag green">Enforced</span>
+                </div>
+              </div>
+
+              <div class="ag-setting-row">
+                <div class="ag-setting-info">
+                  <div class="ag-setting-title">Internal Note Isolation</div>
+                  <div class="ag-setting-desc">Private team notes (<kbd class="ag-inline-kbd">Ctrl+L</kbd>) are excluded from customer-facing Copilot prompt context.</div>
+                </div>
+                <div class="ag-setting-control">
+                  <span class="ag-pill-tag green">Excluded</span>
+                </div>
+              </div>
+
+              <div class="ag-setting-row">
+                <div class="ag-setting-info">
+                  <div class="ag-setting-title">Output &amp; Action Sanitization</div>
+                  <div class="ag-setting-desc">Copilot responses strip raw HTML/images and restrict quick actions to the verified server allow-list.</div>
+                </div>
+                <div class="ag-setting-control">
+                  <span class="ag-pill-tag cyan">Verified</span>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -1884,73 +2293,97 @@
           <!-- PANEL 5: Keyboard Shortcuts (shortcuts)        -->
           <!-- ============================================== -->
           <div class="settings-panel" data-settings-panel="shortcuts">
-            <div class="ag-panel-heading">
-              <h3 class="ag-panel-title">Keyboard Shortcuts</h3>
-              <p class="ag-panel-desc">Ergonomic keybindings designed for high-velocity triage and agent pair-programming.</p>
+            <div class="ag-panel-heading ag-panel-heading--split">
+              <div>
+                <h3 class="ag-panel-title">Keyboard Shortcuts</h3>
+                <p class="ag-panel-desc">High-velocity navigation and triage shortcuts active across your Wrennon console.</p>
+              </div>
+              <div class="ag-heading-actions">
+                <button type="button" id="settings-open-cmdk-btn" class="ag-secondary-btn">Command Palette</button>
+                <button type="button" id="settings-open-help-btn" class="ag-secondary-btn">Quick Sheet (<kbd class="ag-inline-kbd">?</kbd>)</button>
+              </div>
             </div>
 
             <div class="ag-shortcuts-grid">
-              
               <div class="ag-shortcut-card">
-                <div class="ag-shortcut-category">GENERAL & WORKSPACE</div>
+                <div class="ag-shortcut-category">GLOBAL &amp; NAVIGATION</div>
                 <div class="ag-shortcut-line">
-                  <span class="ag-shortcut-action">Open Settings & Preferences</span>
-                  <span class="ag-shortcut-keys"><kbd>Ctrl</kbd> + <kbd>,</kbd></span>
+                  <span class="ag-shortcut-action">Command Palette (Search &amp; Actions)</span>
+                  <span class="ag-shortcut-keys"><kbd class="ag-mod-key">Ctrl</kbd><kbd>K</kbd></span>
                 </div>
                 <div class="ag-shortcut-line">
-                  <span class="ag-shortcut-action">Close Active Modal / Popover</span>
-                  <span class="ag-shortcut-keys"><kbd>ESC</kbd></span>
+                  <span class="ag-shortcut-action">Open Workspace Settings</span>
+                  <span class="ag-shortcut-keys"><kbd class="ag-mod-key">Ctrl</kbd><kbd>,</kbd></span>
                 </div>
                 <div class="ag-shortcut-line">
-                  <span class="ag-shortcut-action">Global Search & Command Palette</span>
-                  <span class="ag-shortcut-keys"><kbd>Ctrl</kbd> + <kbd>K</kbd></span>
+                  <span class="ag-shortcut-action">Open Keyboard Shortcuts Sheet</span>
+                  <span class="ag-shortcut-keys"><kbd>?</kbd></span>
                 </div>
                 <div class="ag-shortcut-line">
-                  <span class="ag-shortcut-action">Toggle Bulk Multi-Select</span>
-                  <span class="ag-shortcut-keys"><kbd>Ctrl</kbd> + <kbd>B</kbd></span>
+                  <span class="ag-shortcut-action">Close Active Dialog or Menu</span>
+                  <span class="ag-shortcut-keys"><kbd>Esc</kbd></span>
                 </div>
               </div>
 
               <div class="ag-shortcut-card">
-                <div class="ag-shortcut-category">COMPOSER & CHAT</div>
-                <div class="ag-shortcut-line">
-                  <span class="ag-shortcut-action">Send Message</span>
-                  <span class="ag-shortcut-keys"><kbd>Enter</kbd></span>
-                </div>
-                <div class="ag-shortcut-line">
-                  <span class="ag-shortcut-action">Insert Line Break</span>
-                  <span class="ag-shortcut-keys"><kbd>Shift</kbd> + <kbd>Enter</kbd></span>
-                </div>
-                <div class="ag-shortcut-line">
-                  <span class="ag-shortcut-action">Action Macros Menu</span>
-                  <span class="ag-shortcut-keys"><kbd>/</kbd></span>
-                </div>
-                <div class="ag-shortcut-line">
-                  <span class="ag-shortcut-action">Accept AI Copilot Suggestion</span>
-                  <span class="ag-shortcut-keys"><kbd>Tab</kbd></span>
-                </div>
-              </div>
-
-              <div class="ag-shortcut-card" style="grid-column: span 2;">
-                <div class="ag-shortcut-category">TICKET TRIAGE & QUEUE</div>
+                <div class="ag-shortcut-category">QUEUE TRIAGE</div>
                 <div class="ag-shortcut-line">
                   <span class="ag-shortcut-action">Next Conversation in Queue</span>
-                  <span class="ag-shortcut-keys"><kbd>Alt</kbd> + <kbd>↓</kbd></span>
+                  <span class="ag-shortcut-keys"><kbd>J</kbd></span>
                 </div>
                 <div class="ag-shortcut-line">
                   <span class="ag-shortcut-action">Previous Conversation in Queue</span>
-                  <span class="ag-shortcut-keys"><kbd>Alt</kbd> + <kbd>↑</kbd></span>
+                  <span class="ag-shortcut-keys"><kbd>K</kbd></span>
                 </div>
                 <div class="ag-shortcut-line">
-                  <span class="ag-shortcut-action">Mark Conversation as Resolved</span>
-                  <span class="ag-shortcut-keys"><kbd>Alt</kbd> + <kbd>R</kbd></span>
+                  <span class="ag-shortcut-action">Mark Open Conversation Resolved</span>
+                  <span class="ag-shortcut-keys"><kbd>E</kbd></span>
                 </div>
                 <div class="ag-shortcut-line">
-                  <span class="ag-shortcut-action">Escalate Ticket Priority</span>
-                  <span class="ag-shortcut-keys"><kbd>Alt</kbd> + <kbd>E</kbd></span>
+                  <span class="ag-shortcut-action">Toggle Customer Context Panel</span>
+                  <span class="ag-shortcut-keys"><kbd>I</kbd></span>
                 </div>
               </div>
 
+              <div class="ag-shortcut-card">
+                <div class="ag-shortcut-category">COMPOSER &amp; MACROS</div>
+                <div class="ag-shortcut-line">
+                  <span class="ag-shortcut-action">Send Message or Internal Note</span>
+                  <span class="ag-shortcut-keys"><kbd>Enter</kbd></span>
+                </div>
+                <div class="ag-shortcut-line">
+                  <span class="ag-shortcut-action">Insert New Line</span>
+                  <span class="ag-shortcut-keys"><kbd>Shift</kbd><kbd>Enter</kbd></span>
+                </div>
+                <div class="ag-shortcut-line">
+                  <span class="ag-shortcut-action">Switch Reply / Internal Note Mode</span>
+                  <span class="ag-shortcut-keys"><kbd>Ctrl</kbd><kbd>L</kbd></span>
+                </div>
+                <div class="ag-shortcut-line">
+                  <span class="ag-shortcut-action">Insert Saved Reply Macro / Mention</span>
+                  <span class="ag-shortcut-keys"><kbd>/</kbd><span class="ag-key-or">or</span><kbd>@</kbd></span>
+                </div>
+              </div>
+
+              <div class="ag-shortcut-card">
+                <div class="ag-shortcut-category">IMAGE LIGHTBOX VIEWER</div>
+                <div class="ag-shortcut-line">
+                  <span class="ag-shortcut-action">Previous / Next Attachment</span>
+                  <span class="ag-shortcut-keys"><kbd>←</kbd><kbd>→</kbd></span>
+                </div>
+                <div class="ag-shortcut-line">
+                  <span class="ag-shortcut-action">Zoom In / Out / Reset</span>
+                  <span class="ag-shortcut-keys"><kbd>+</kbd><kbd>−</kbd><kbd>0</kbd></span>
+                </div>
+                <div class="ag-shortcut-line">
+                  <span class="ag-shortcut-action">Rotate Image 90°</span>
+                  <span class="ag-shortcut-keys"><kbd>R</kbd></span>
+                </div>
+                <div class="ag-shortcut-line">
+                  <span class="ag-shortcut-action">Close Media Viewer</span>
+                  <span class="ag-shortcut-keys"><kbd>Esc</kbd></span>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -1959,95 +2392,223 @@
           <!-- ============================================== -->
           <div class="settings-panel" data-settings-panel="api-keys">
             <div class="ag-panel-heading">
-              <h3 class="ag-panel-title">Developer & Public API Keys</h3>
-              <p class="ag-panel-desc">Generate secure API keys to integrate external CRM webhooks, Python automation pipelines, or BI dashboards.</p>
+              <h3 class="ag-panel-title">Developer &amp; Public API Keys</h3>
+              <p class="ag-panel-desc">Issue least-privilege bearer keys to connect CRM webhooks, automation scripts, or analytics pipelines.</p>
             </div>
 
-            <div class="ag-group-label">GENERATE API CREDENTIALS</div>
-            <div class="ag-settings-group" style="padding: 16px;">
-              <div style="font-size: 13px; font-weight: 600; color: #f1f5f9; margin-bottom: 4px;">Create New Scoped Key</div>
-              <p style="font-size: 12px; color: #64748b; margin-bottom: 14px;">Keys are scoped for programmatic access to conversation history and customer analytics.</p>
-              
-              <div class="ag-keygen-row">
-                <input type="text" id="new-api-key-name" placeholder="Key Description (e.g. Production Webhook Node)" class="ag-input-field">
-                <button type="button" id="create-api-key-btn" class="ag-primary-btn">Generate Key</button>
-              </div>
-
-              <div id="new-api-key-result" class="ag-key-banner" style="display: none;">
-                <div class="ag-key-banner-warning">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
-                  <span>Copy this secret API key immediately. You will not be able to view it again!</span>
-                </div>
-                <div class="ag-key-banner-row">
-                  <code id="new-api-key-value"></code>
-                  <button type="button" id="copy-api-key-btn" class="ag-secondary-btn" title="Copy to clipboard">
-                    <span id="copy-api-key-text">Copy</span>
-                  </button>
-                </div>
+            <div id="api-keys-permission-banner" class="ag-notice-banner ag-notice-banner--warning hidden">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+              <div>
+                <strong>Manager or Admin Permission Required</strong>
+                <span>Your current role does not include <code>manage_api_keys</code>. Ask an administrator if you need programmatic API credentials.</span>
               </div>
             </div>
 
-            <div class="ag-group-label" style="margin-top: 24px; display: flex; align-items: center; justify-content: space-between;">
-              <span>ACTIVE API KEYS</span>
-              <button type="button" id="settings-refresh-keys-btn" class="ag-refresh-btn" title="Refresh API Keys">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M23 4v6h-6"></path><path d="M1 20v-6h6"></path><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
-              </button>
+            <div id="api-keys-creator-section">
+              <div class="ag-group-label">CREATE SCOPED CREDENTIAL</div>
+              <div class="ag-settings-group ag-card-pad">
+                <div class="ag-card-lead">
+                  <div class="ag-setting-title">Generate New API Key</div>
+                  <div class="ag-setting-desc">Keys follow least privilege by default and are displayed only once upon creation.</div>
+                </div>
+
+                <div class="ag-keygen-row">
+                  <input type="text" id="new-api-key-name" placeholder="Key name (e.g. Order Sync Worker)" class="ag-input-field" maxlength="80">
+                  <select id="new-api-key-expiry" class="ag-select-field ag-select-compact" aria-label="Key expiration">
+                    <option value="30">Expires in 30 days</option>
+                    <option value="90" selected>Expires in 90 days</option>
+                    <option value="180">Expires in 180 days</option>
+                    <option value="365">Expires in 1 year</option>
+                    <option value="never">No expiration</option>
+                  </select>
+                  <button type="button" id="create-api-key-btn" class="ag-primary-btn">Generate Key</button>
+                </div>
+
+                <div class="ag-scope-picker">
+                  <div class="ag-scope-picker-label">Permitted Scopes</div>
+                  <div class="ag-scope-chips">
+                    <label class="ag-scope-chip">
+                      <input type="checkbox" name="api-key-scope" value="conversations:read" checked>
+                      <span>conversations:read</span>
+                    </label>
+                    <label class="ag-scope-chip">
+                      <input type="checkbox" name="api-key-scope" value="notes:read">
+                      <span>notes:read</span>
+                    </label>
+                    <label class="ag-scope-chip">
+                      <input type="checkbox" name="api-key-scope" value="notes:write">
+                      <span>notes:write</span>
+                    </label>
+                    <label class="ag-scope-chip">
+                      <input type="checkbox" name="api-key-scope" value="messages:send">
+                      <span>messages:send</span>
+                    </label>
+                    <label class="ag-scope-chip">
+                      <input type="checkbox" name="api-key-scope" value="conversations:resolve">
+                      <span>conversations:resolve</span>
+                    </label>
+                  </div>
+                </div>
+
+                <div id="new-api-key-result" class="ag-key-banner hidden">
+                  <div class="ag-key-banner-warning">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+                    <span>Save this secret token now. For security, it will never be shown again.</span>
+                  </div>
+                  <div class="ag-key-banner-row">
+                    <code id="new-api-key-value"></code>
+                    <div class="ag-key-banner-actions">
+                      <button type="button" id="copy-api-key-btn" class="ag-secondary-btn" title="Copy to clipboard">
+                        <span id="copy-api-key-text">Copy</span>
+                      </button>
+                      <button type="button" id="dismiss-api-key-btn" class="ag-ghost-btn" title="Dismiss banner">Dismiss</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
-            <div class="ag-settings-group" style="padding: 12px;">
+
+            <div class="ag-group-header-row">
+              <div class="ag-group-label" style="margin: 0;">ISSUED API KEYS</div>
+              <div class="ag-group-tools">
+                <label class="ag-inline-check">
+                  <input type="checkbox" id="api-keys-show-revoked">
+                  <span>Show revoked</span>
+                </label>
+                <button type="button" id="settings-refresh-keys-btn" class="ag-refresh-btn" title="Refresh API Keys" aria-label="Refresh API keys">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M23 4v6h-6"></path><path d="M1 20v-6h6"></path><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+                  <span>Refresh</span>
+                </button>
+              </div>
+            </div>
+            <div class="ag-settings-group ag-card-pad-sm">
               <div id="api-keys-list" class="ag-keys-list-container">
                 <div class="ag-empty-state">Loading API keys...</div>
               </div>
             </div>
-
           </div>
 
           <!-- ============================================== -->
-          <!-- PANEL 7: Account & Workspace (account)         -->
+          <!-- PANEL 7: Account & Security (account)          -->
           <!-- ============================================== -->
           <div class="settings-panel" data-settings-panel="account">
             <div class="ag-panel-heading">
-              <h3 class="ag-panel-title">Account & Workspace Profile</h3>
-              <p class="ag-panel-desc">Manage active workstation identity, queue availability presence, and session tokens.</p>
+              <h3 class="ag-panel-title">Account &amp; Security</h3>
+              <p class="ag-panel-desc">Review your workstation identity, queue presence, two-factor authentication, and active session.</p>
             </div>
 
-            <div class="ag-group-label">ACTIVE AGENT IDENTITY</div>
-            <div class="ag-settings-group" style="padding: 16px;">
+            <div class="ag-group-label">AGENT IDENTITY</div>
+            <div class="ag-settings-group ag-card-pad">
               <div class="ag-profile-card">
-                <img id="settings-agent-avatar" src="images/default-avatar.png" alt="Agent Avatar" class="ag-profile-avatar">
+                <div class="ag-profile-avatar-wrap">
+                  <img id="settings-agent-avatar" src="images/default-avatar.png" alt="Agent Avatar" class="ag-profile-avatar">
+                  <div id="settings-agent-initials" class="ag-profile-initials hidden" aria-hidden="true">AG</div>
+                </div>
                 <div class="ag-profile-meta">
-                  <div id="settings-agent-name" class="ag-profile-name">Agent User</div>
-                  <div id="settings-agent-role" class="ag-profile-role">Customer Success Specialist</div>
-                  <div class="ag-profile-node">Wrennon Workspace • Production Node 01</div>
+                  <div class="ag-profile-name-row">
+                    <span id="settings-agent-name" class="ag-profile-name">Agent User</span>
+                    <span id="settings-agent-role" class="ag-pill-tag cyan">Agent</span>
+                  </div>
+                  <div class="ag-profile-sub">
+                    <span id="settings-agent-username">@agent</span>
+                    <span class="ag-dot-sep">·</span>
+                    <span id="settings-agent-empid">ID Unassigned</span>
+                    <span class="ag-dot-sep">·</span>
+                    <span id="settings-agent-workspace">Wrennon Workspace</span>
+                  </div>
                 </div>
               </div>
             </div>
 
-            <div class="ag-group-label" style="margin-top: 24px;">QUEUE PRESENCE STATUS</div>
-            <div class="ag-settings-group" style="padding: 16px;">
-              <div class="ag-presence-row">
-                <button type="button" class="ag-presence-pill active status-option" data-status="online">
+            <div class="ag-group-label">QUEUE AVAILABILITY PRESENCE</div>
+            <div class="ag-settings-group ag-card-pad">
+              <div class="ag-presence-row" role="group" aria-label="Queue availability presence">
+                <button type="button" class="ag-presence-pill settings-presence-btn active" data-status="online">
                   <span class="ag-pres-dot online"></span>
-                  <span>Online (Available)</span>
+                  <span class="ag-pres-copy">
+                    <strong>Online</strong>
+                    <small>Receiving live handoffs</small>
+                  </span>
                 </button>
-                <button type="button" class="ag-presence-pill status-option" data-status="away">
+                <button type="button" class="ag-presence-pill settings-presence-btn" data-status="away">
                   <span class="ag-pres-dot away"></span>
-                  <span>Away (Break)</span>
+                  <span class="ag-pres-copy">
+                    <strong>Away</strong>
+                    <small>Paused on break</small>
+                  </span>
                 </button>
-                <button type="button" class="ag-presence-pill status-option" data-status="offline">
+                <button type="button" class="ag-presence-pill settings-presence-btn" data-status="offline">
                   <span class="ag-pres-dot offline"></span>
-                  <span>Offline (Hidden)</span>
+                  <span class="ag-pres-copy">
+                    <strong>Offline</strong>
+                    <small>Hidden from routing</small>
+                  </span>
                 </button>
               </div>
             </div>
 
-            <div class="ag-group-label" style="margin-top: 24px;">SESSION SECURITY</div>
-            <div class="ag-settings-group" style="padding: 16px; border-color: rgba(239, 68, 68, 0.25);">
-              <div style="display: flex; align-items: center; justify-content: space-between;">
-                <div>
-                  <div style="font-size: 13px; font-weight: 600; color: #ef4444;">Terminate Workstation Session</div>
-                  <div style="font-size: 12px; color: #64748b;">Sign out and clear local cached authorization tokens.</div>
+            <div class="ag-group-label">TWO-FACTOR AUTHENTICATION (TOTP)</div>
+            <div class="ag-settings-group">
+              <div class="ag-setting-row">
+                <div class="ag-setting-info">
+                  <div class="ag-setting-title">
+                    <span>Authenticator App Verification</span>
+                    <span id="settings-2fa-status-badge" class="ag-status-pill">Not Enabled</span>
+                  </div>
+                  <div class="ag-setting-desc">Protect your workstation login with a time-based 6-digit TOTP code (Google Authenticator, 1Password, or Authy).</div>
                 </div>
-                <button type="button" id="settings-logout-btn" class="ag-danger-btn">Log Out</button>
+                <div class="ag-setting-control">
+                  <button type="button" id="settings-2fa-toggle-btn" class="ag-secondary-btn">Set Up 2FA</button>
+                </div>
+              </div>
+
+              <div id="settings-2fa-setup-panel" class="ag-2fa-drawer hidden">
+                <div class="ag-2fa-step-grid">
+                  <div class="ag-2fa-field">
+                    <label for="settings-2fa-password">Current Password</label>
+                    <input type="password" id="settings-2fa-password" class="ag-input-field" placeholder="Enter your password to verify" autocomplete="current-password">
+                  </div>
+                  <div class="ag-2fa-field hidden" id="settings-2fa-current-code-wrap">
+                    <label for="settings-2fa-current-code">Current 2FA Code (Required to Rotate)</label>
+                    <input type="text" id="settings-2fa-current-code" class="ag-input-field" inputmode="numeric" maxlength="6" placeholder="000000">
+                  </div>
+                  <div class="ag-2fa-actions-inline">
+                    <button type="button" id="settings-2fa-start-btn" class="ag-primary-btn">Generate Setup Key</button>
+                    <button type="button" id="settings-2fa-cancel-btn" class="ag-ghost-btn">Cancel</button>
+                  </div>
+                </div>
+
+                <div id="settings-2fa-verify-step" class="ag-2fa-verify-box hidden">
+                  <div class="ag-2fa-secret-row">
+                    <div>
+                      <div class="ag-2fa-label">Manual Setup Secret Key</div>
+                      <code id="settings-2fa-secret" class="ag-2fa-secret-code">—</code>
+                    </div>
+                    <div class="ag-2fa-secret-btns">
+                      <button type="button" id="settings-2fa-copy-secret" class="ag-secondary-btn">Copy Key</button>
+                      <button type="button" id="settings-2fa-copy-uri" class="ag-secondary-btn">Copy otpauth URI</button>
+                    </div>
+                  </div>
+                  <div class="ag-2fa-confirm-row">
+                    <input type="text" id="settings-2fa-verify-code" class="ag-input-field" inputmode="numeric" maxlength="6" placeholder="Enter 6-digit code from app">
+                    <button type="button" id="settings-2fa-confirm-btn" class="ag-primary-btn">Verify &amp; Activate</button>
+                  </div>
+                </div>
+
+                <div id="settings-2fa-feedback" class="ag-2fa-feedback hidden" role="status"></div>
+              </div>
+            </div>
+
+            <div class="ag-group-label">SESSION SECURITY</div>
+            <div class="ag-settings-group ag-danger-group">
+              <div class="ag-setting-row">
+                <div class="ag-setting-info">
+                  <div class="ag-setting-title ag-danger-title">Sign Out of Workstation</div>
+                  <div class="ag-setting-desc">Revoke your current access token on the server and clear cached local workstation state.</div>
+                </div>
+                <div class="ag-setting-control">
+                  <button type="button" id="settings-logout-btn" class="ag-danger-btn">Sign Out</button>
+                </div>
               </div>
             </div>
           </div>
@@ -2055,70 +2616,24 @@
         </main>
       </div>
 
-      <!-- Antigravity Studio Status Bar Footer -->
+      <!-- Status Bar Footer -->
       <footer class="ag-modal-footer">
         <div class="ag-footer-status">
-          <span class="ag-live-pulse-dot"></span>
-          <span>Wrennon Operations Suite • All changes saved</span>
+          <span class="ag-live-pulse-dot" id="settings-footer-status-dot"></span>
+          <span id="settings-footer-status-text">All preferences saved automatically</span>
         </div>
         <div class="ag-footer-actions">
-          <button type="button" class="ag-link-btn" onclick="window.closeSettingsModal()">Reset to Defaults</button>
-          <button type="button" class="ag-primary-btn ag-done-btn" onclick="window.closeSettingsModal()">Done</button>
+          <button type="button" id="settings-reset-defaults-btn" class="ag-link-btn">Reset to Defaults</button>
+          <button type="button" id="settings-done-btn" class="ag-primary-btn ag-done-btn">Done</button>
         </div>
       </footer>
 
     </div>
   </div>
 
-
-  <!-- Developer Settings Modal -->
-  <div id="dev-settings-modal" style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0,0,0,0.5); z-index: 1000; display: none; justify-content: center; align-items: center; backdrop-filter: blur(4px);">
-    <div style="background: var(--bg-glass); border: 1px solid var(--line); border-radius: var(--radius-lg); width: 650px; max-width: 90vw; padding: 24px; box-shadow: var(--shadow-xl); color: var(--ink);">
-      <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--line); padding-bottom: 16px; margin-bottom: 16px;">
-        <h2 style="margin: 0; font-size: 1.25rem;">Developer Settings</h2>
-        <button id="dev-settings-close-btn" style="background: none; border: none; cursor: pointer; color: var(--ink-soft);"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
-      </div>
-      
-      <div style="margin-bottom: 24px;">
-        <p style="margin: 0 0 16px 0; color: var(--ink-soft); font-size: 0.9rem;">Manage API keys for programmatic access to the Public API. Keep your keys secure and do not share them publicly.</p>
-        <div style="display: flex; gap: 8px;">
-          <input type="text" id="new-api-key-name" placeholder="Key Name (e.g., Zapier Integration)" style="flex: 1; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg-body); color: var(--ink);">
-          <button id="create-api-key-btn" style="background: var(--accent-main); color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: 500;">Generate Key</button>
-        </div>
-        <div id="new-api-key-result" style="display: none; margin-top: 12px; padding: 12px; background: var(--bg-body); border: 1px dashed var(--accent-main); border-radius: 6px;">
-          <div style="font-size: 0.85rem; color: var(--ink-soft); margin-bottom: 4px;">Make sure to copy your API key now. You won't be able to see it again!</div>
-          <div style="display: flex; gap: 8px; align-items: center;">
-            <code id="new-api-key-value" style="flex: 1; padding: 8px; background: var(--bg-base); border-radius: 4px; border: 1px solid var(--line); user-select: all; font-size: 0.9rem; word-break: break-all;"></code>
-            <button id="copy-api-key-btn" style="background: var(--bg-glass); border: 1px solid var(--line); padding: 8px; border-radius: 4px; cursor: pointer;" title="Copy">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
-            </button>
-          </div>
-        </div>
-      </div>
-      
-      <h3 style="margin: 0 0 12px 0; font-size: 1rem; color: var(--ink);">Active API Keys</h3>
-      <div id="api-keys-list" style="display: flex; flex-direction: column; gap: 12px; max-height: 250px; overflow-y: auto;">
-        <!-- API Keys will be loaded here -->
-        <div style="padding: 12px; text-align: center; color: var(--ink-soft); font-size: 0.9rem;">Loading API keys...</div>
-      </div>
-    </div>
-  </div>
-
-  <script src="agent.js?v=254"></script>
-  <script src="palette.js?v=4"></script>
-  <script src="customer-panel.js?v=1"></script>
+  <script src="agent.js?v=367"></script>
+  <script src="palette.js?v=367"></script>
+  <script src="customer-panel.js?v=367"></script>
+  <script src="crm_studio.js?v=1"></script>
 </body>
 </html>
-
-
-
-
-
-
-
-
-
-
-
-
-

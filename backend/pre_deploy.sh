@@ -1,8 +1,8 @@
 #!/bin/bash
 set -x
 
-echo "==> Running database migrations..."
-alembic upgrade head
+echo "==> Running database migrations (advisory-locked on Postgres)..."
+python -m app.db.migrate
 migration_status=$?
 if [ $migration_status -ne 0 ]; then
     echo "ERROR: Database migration failed with status $migration_status"

@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>My Support Tickets — Customer Portal</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="stylesheet" href="/agent/theme.css?v=501">
+<link rel="stylesheet" href="/help-center.css?v=1">
+<link rel="stylesheet" href="/ui-polish.css?v=1">
+</head>
+<body>
+  <div class="help-header">
+    <h1>Customer Support Portal</h1>
+    <p style="opacity:0.85;">View open conversations, post follow-ups, and rate your support experience.</p>
+    <nav class="popular-topics" aria-label="Portal navigation">
+      <a href="help-center.html" class="topic-chip" style="text-decoration:none;">Help Center</a>
+      <a href="account.html" class="topic-chip" style="text-decoration:none;">Store Account</a>
+    </nav>
+  </div>
+
+  <main class="help-content">
+    <section id="portal-auth-card" class="result-card">
+      <h3 style="margin-top:0;">Sign In to View Your Tickets</h3>
+      <form id="portal-login-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <input id="portal-email" type="email" placeholder="Customer email" required style="padding:8px 12px;border-radius:8px;border:1px solid #cbd5e1;">
+        <input id="portal-password" type="password" placeholder="Password" required style="padding:8px 12px;border-radius:8px;border:1px solid #cbd5e1;">
+        <button type="submit" class="cta-button" style="margin-top:0;">View My Tickets</button>
+      </form>
+      <div id="portal-auth-status" style="margin-top:8px;font-size:13px;color:var(--text-muted);"></div>
+    </section>
+
+    <section id="portal-tickets-section" class="result-card" style="display:none;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <h3 style="margin:0;">Your Support Conversations</h3>
+        <button id="portal-refresh-btn" type="button" class="topic-chip">Refresh</button>
+      </div>
+      <div id="portal-tickets-list"></div>
+    </section>
+
+    <section id="portal-detail-section" class="result-card" style="display:none;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h3 id="portal-detail-title" style="margin:0;">Conversation</h3>
+        <button id="portal-close-detail-btn" type="button" class="topic-chip">Back</button>
+      </div>
+      <div id="portal-messages-list" style="margin-bottom:14px;"></div>
+      <form id="portal-reply-form" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+        <input id="portal-reply-input" type="text" placeholder="Write a follow-up message..." required style="flex:1;min-width:220px;padding:8px 12px;border-radius:8px;border:1px solid #cbd5e1;">
+        <button type="submit" class="cta-button" style="margin-top:0;">Send Reply</button>
+      </form>
+      <div id="portal-csat-box" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+        <span style="font-size:13px;">Rate support:</span>
+        <button type="button" class="topic-chip portal-csat-btn" data-rating="1">1 ★</button>
+        <button type="button" class="topic-chip portal-csat-btn" data-rating="2">2 ★</button>
+        <button type="button" class="topic-chip portal-csat-btn" data-rating="3">3 ★</button>
+        <button type="button" class="topic-chip portal-csat-btn" data-rating="4">4 ★</button>
+        <button type="button" class="topic-chip portal-csat-btn" data-rating="5">5 ★</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="/tickets.js?v=1"></script>
+</body>
+</html>

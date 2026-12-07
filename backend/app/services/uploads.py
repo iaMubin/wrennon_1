@@ -27,6 +27,12 @@ from app.services import ratelimit
 UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
+
+def get_storage():
+    from app.services.storage import build_storage
+
+    return build_storage(lambda: UPLOAD_DIR)
+
 ALLOWED_CONTENT_TYPES = {
     "image/jpeg", "image/png", "image/gif", "image/webp",
     "audio/webm", "audio/mp3", "audio/wav", "audio/mpeg", "audio/ogg", "audio/m4a",
@@ -161,6 +167,10 @@ def total_bytes_used(max_age: float = 60.0) -> int:
     global _disk_cache
     if time.time() - _disk_cache[0] < max_age:
         return _disk_cache[1]
+    if settings.storage_backend == "s3":
+        total = sum(sz for _k, sz, _mt in get_storage().list_objects("uploads"))
+        _disk_cache = (time.time(), total)
+        return total
     total = 0
     for root, _dirs, files in os.walk(UPLOAD_DIR):
         for f in files:
@@ -201,6 +211,18 @@ def purge_expired_uploads(retention_days: int | None = None) -> int:
         return 0
     cutoff = time.time() - days * 86400
     removed = 0
+    if settings.storage_backend == "s3":
+        store = get_storage()
+        expired_keys = [rel_key for rel_key, _sz, mtime in store.list_objects("uploads") if mtime and mtime < cutoff]
+        if expired_keys and hasattr(store, "delete_objects"):
+            removed = store.delete_objects(expired_keys)
+        else:
+            for rel_key in expired_keys:
+                store.delete_object(rel_key)
+                removed += 1
+        if removed:
+            logger.info(f"Upload retention (S3): removed {removed} object(s) older than {days} days")
+        return removed
     for root, _dirs, files in os.walk(UPLOAD_DIR, topdown=False):
         for f in files:
             if f == ".gitkeep":
@@ -224,4 +246,7 @@ def purge_expired_uploads(retention_days: int | None = None) -> int:
 
 def delete_session_uploads(session_id: str) -> None:
     if SESSION_ID_RE.match(session_id or ""):
-        shutil.rmtree(os.path.join(UPLOAD_DIR, session_id), ignore_errors=True)
+        if settings.storage_backend == "s3":
+            get_storage().delete_prefix(f"uploads/{session_id}")
+        else:
+            shutil.rmtree(os.path.join(UPLOAD_DIR, session_id), ignore_errors=True)

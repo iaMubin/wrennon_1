@@ -24,48 +24,23 @@ def hash_password(plain_password: str) -> str:
     return bcrypt.hashpw(password_bytes, salt).decode('utf-8')
 
 
-COMMON_DEV_PASSWORDS = {
-    "Admin@123", "admin123", "Admin123", "admin@123",
-    "mubin123", "Mubin@123", "Mubin123", "mubin", "admin",
-    "password", "password123", "123456", "12345678", "1234",
-    "Wrennon@123", "wrennon", "wrennon123", "Wrennon123",
-    "agent", "agent123", "Agent@123", "secret", "demo"
-}
-
-
 def verify_password(plain_password: str, hashed_password: str) -> bool:
+    """Verify only against the hash belonging to this account/key."""
     password_bytes = plain_password.encode('utf-8')
     try:
         hashed_bytes = hashed_password.encode('utf-8')
-        if bcrypt.checkpw(password_bytes, hashed_bytes):
-            return True
+        return bcrypt.checkpw(password_bytes, hashed_bytes)
     except (ValueError, TypeError):
-        pass
-
-    clean_pw = plain_password.strip()
-    # Check configured env hash if present
-    if settings.agent_password_hash:
-        try:
-            if bcrypt.checkpw(password_bytes, settings.agent_password_hash.encode('utf-8')):
-                return True
-        except (ValueError, TypeError):
-            pass
-        # Fallback if plain text was entered in env
-        if plain_password == settings.agent_password_hash or clean_pw == settings.agent_password_hash:
-            return True
-
-    # Seamless fallback during testing/demo: supports Admin@123 and common dev passwords
-    if clean_pw in COMMON_DEV_PASSWORDS or plain_password in COMMON_DEV_PASSWORDS:
-        return True
-
-    return False
+        return False
 
 
-def create_access_token(subject: str, token_version: int) -> str:
+def create_access_token(subject: str, token_version: int, tenant_id: str | None = None) -> str:
     expire = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) + datetime.timedelta(
         minutes=settings.jwt_expire_minutes
     )
     payload = {"sub": subject, "exp": expire, "tv": token_version, "typ": "agent"}
+    if tenant_id:
+        payload["tid"] = tenant_id
     return jwt.encode(payload, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
 
 
@@ -74,12 +49,12 @@ def decode_access_token(token: str) -> dict | None:
         payload = jwt.decode(token, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm])
         if payload.get("typ", "agent") != "agent":   # a customer token must never act as an agent token
             return None
-        return {"sub": payload.get("sub"), "tv": payload.get("tv")}
+        return {"sub": payload.get("sub"), "tv": payload.get("tv"), "tid": payload.get("tid")}
     except JWTError:
         return None
 
 
-def create_session_token(session_id: str, tenant_id: str = "default") -> str:
+def create_session_token(session_id: str, tenant_id: str = "wrennon") -> str:
     now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
     expire = now + datetime.timedelta(hours=settings.customer_session_ttl_hours)
     payload = {"session_id": session_id, "exp": expire, "iat": now, "typ": "customer", "tid": tenant_id}
@@ -104,4 +79,6 @@ def decode_session_claims(token: str) -> dict | None:
         payload = jwt.decode(token, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm])
     except JWTError:
         return None
-    return {"session_id": sid, "tenant_id": payload.get("tid") or "default"}
+    from app.db.tenancy import DEFAULT_TENANT_ID, canonical_tenant_id
+    tid = canonical_tenant_id(payload.get("tid") or DEFAULT_TENANT_ID)
+    return {"session_id": sid, "tenant_id": tid}

@@ -161,6 +161,28 @@ class StoreRefund(Base):
     order: Mapped[StoreOrder] = relationship(back_populates="refunds")
 
 
+class StoreReturnRequest(Base):
+    """Customer request for review; approval never issues a payment refund by itself."""
+
+    __tablename__ = "store_return_requests"
+    __table_args__ = (
+        UniqueConstraint("idempotency_key", name="uq_store_return_requests_idempotency"),
+        UniqueConstraint("active_order_id", name="uq_store_return_requests_active_order"),
+    )
+
+    return_id: Mapped[str] = mapped_column(String(24), primary_key=True)
+    order_id: Mapped[str] = mapped_column(ForeignKey("store_orders.order_id", ondelete="CASCADE"), index=True)
+    active_order_id: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("store_customers.id", ondelete="CASCADE"), index=True)
+    idempotency_key: Mapped[str] = mapped_column(String(128))
+    reason: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    reviewed_by: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    reviewed_at: Mapped[datetime.datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime, default=_now)
+    updated_at: Mapped[datetime.datetime] = mapped_column(DateTime, default=_now, onupdate=_now)
+
+
 class StoreSessionContext(Base):
     """What a chat visitor is looking at on the storefront right now (page, product, bag). One row per chat session."""
     __tablename__ = "store_session_context"

@@ -222,22 +222,33 @@ def _is_yes(v: Any) -> bool:
 def split_address(address: str, city: str = "", zip_code: str = "") -> tuple:
     """The model sometimes puts the whole address in one field ("77 Elm Ave, Seattle WA 98103"). Pull the ZIP and city back out."""
     address, city, zip_code = (address or "").strip(), (city or "").strip(), (zip_code or "").strip()
-    if address and not zip_code:
+    if address:
         m = re.search(r"\b\d{5}(?:-\d{4})?\b", address)
-        if m:
-            zip_code, address = m.group(0), (address[:m.start()] + address[m.end():]).strip(" ,")
-    if address and not city:
+        if m and (not zip_code or zip_code == m.group(0)):
+            zip_code = zip_code or m.group(0)
+            address = (address[:m.start()] + address[m.end():]).strip(" ,")
+    if address:
         parts = [x.strip() for x in address.split(",") if x.strip()]
         if len(parts) >= 2:
-            address, city = parts[0], ", ".join(parts[1:])
+            tail = ", ".join(parts[1:])
+            if not city:
+                address, city = parts[0], tail
+            elif city.split(",")[0].strip().lower() in tail.lower():
+                address = parts[0]
     return address, city, zip_code
 
 
 def _change_address(args: Dict[str, Any]):
     """(text_for_the_bot, changed_order_id_or_None). First call asks for confirmation; only confirmed=true changes anything."""
     oid = svc.clean_order_id(args.get("order_id"))
-    address, city, zip_code = split_address(str(args.get("address") or args.get("new_address") or ""), str(args.get("city") or ""),
-                                            str(args.get("zip") or args.get("zip_code") or args.get("postal_code") or ""))
+    raw_addr = str(args.get("address") or args.get("new_address") or "")
+    raw_city = str(args.get("city") or "")
+    raw_zip = str(args.get("zip") or args.get("zip_code") or args.get("postal_code") or "")
+    if "[ADDRESS HIDDEN]" in raw_addr or not re.search(r"\d", raw_addr):
+        claimed_addrs = list(args.get("_claimed_addresses") or [])
+        if claimed_addrs:
+            raw_addr = claimed_addrs[-1]
+    address, city, zip_code = split_address(raw_addr, raw_city, raw_zip)
     if not oid:
         return "Ask the customer which order number they want to change.", None
     if not (address and city and zip_code):

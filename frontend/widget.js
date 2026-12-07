@@ -6,26 +6,37 @@ const IS_LOCAL = window.location.hostname === 'localhost' ||
                  window.location.protocol === 'file:' || 
                  !window.location.hostname;
 
-const LOCAL_HOST = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
-  ? window.location.host
-  : '127.0.0.1:8000';
+// Read config from script tag or window global
+const _CURRENT_SCRIPT = document.currentScript;
+const _URL_PARAMS = new URLSearchParams(window.location.search);
+const _QUERY_TENANT = _URL_PARAMS.get("tenant_key") || (_URL_PARAMS.get("tenant") === "northbound" ? "wt_northbound_goods_live" : (_URL_PARAMS.get("tenant") === "wrennon" ? "wt_wrennon_live" : null));
+const TENANT_KEY = _QUERY_TENANT || (_CURRENT_SCRIPT && _CURRENT_SCRIPT.dataset.tenantKey) || window.WRENNON_TENANT_KEY || "wt_wrennon_live";
+const _EXPLICIT_BACKEND = (_CURRENT_SCRIPT && _CURRENT_SCRIPT.dataset.backendUrl) || window.WRENNON_BACKEND_URL || "";
 
-const BACKEND_URL = IS_LOCAL 
-  ? `${window.location.protocol === 'https:' ? 'https:' : 'http:'}//${LOCAL_HOST}`
-  : `https://${_RENDER_HOST}`;
+const _STATIC_DEV_PORTS = ["3000", "5173", "8001", "8002", "8080"];
+let BACKEND_URL;
+if (_EXPLICIT_BACKEND) {
+  BACKEND_URL = _EXPLICIT_BACKEND.replace(/\/+$/, "");
+} else if (IS_LOCAL) {
+  if (window.location.protocol !== 'file:' && window.location.origin && !_STATIC_DEV_PORTS.includes(window.location.port)) {
+    BACKEND_URL = window.location.origin;
+  } else {
+    BACKEND_URL = `${window.location.protocol === 'https:' ? 'https:' : 'http:'}//${window.location.hostname || 'localhost'}:8000`;
+  }
+} else {
+  BACKEND_URL = `https://${_RENDER_HOST}`;
+}
 
 const API_BASE = `${BACKEND_URL}/api`;
-// Multi-tenant installs: <script src=".../widget.js" data-tenant-key="wt_..."> picks the store.
-// (document.currentScript is only valid while the script first runs, so capture it here.)
-const TENANT_KEY = (document.currentScript && document.currentScript.dataset.tenantKey) || window.WRENNON_TENANT_KEY || "";
-const WS_URL = IS_LOCAL 
-  ? `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${LOCAL_HOST}/ws/customer`
-  : `wss://${_RENDER_HOST}/ws/customer`;
 
-const STORAGE_KEY = "wrennon_session_id";
-const TOKEN_KEY = "wrennon_session_token";
-const HISTORY_KEY = "wrennon_chat_history";
-const QUEUE_KEY = "wrennon_offline_queue";
+// WebSocket URL derived reliably from BACKEND_URL
+const _WS_BASE = BACKEND_URL.replace(/^http:\/\//i, "ws://").replace(/^https:\/\//i, "wss://");
+const WS_URL = `${_WS_BASE}/ws/customer`;
+
+const STORAGE_KEY = `wrennon_session_id_${TENANT_KEY || 'default'}`;
+const TOKEN_KEY = `wrennon_session_token_${TENANT_KEY || 'default'}`;
+const HISTORY_KEY = `wrennon_chat_history_${TENANT_KEY || 'default'}`;
+const QUEUE_KEY = `wrennon_offline_queue_${TENANT_KEY || 'default'}`;
 
 const launcher = document.getElementById("launcher");
 const panel = document.getElementById("panel");
@@ -316,8 +327,8 @@ let reconnectInterval = null;
 // their conversation after page refresh (within the 72-hour window).
 
 async function resolveSessionId() {
-  let stored = localStorage.getItem(STORAGE_KEY);
-  let storedToken = localStorage.getItem(TOKEN_KEY);
+  let stored = localStorage.getItem(STORAGE_KEY) || localStorage.getItem("wrennon_session_id");
+  let storedToken = localStorage.getItem(TOKEN_KEY) || localStorage.getItem("wrennon_session_token");
 
   // Safeguard against literal "null" strings from past bugs
   if (stored === "null" || storedToken === "null") {
@@ -325,6 +336,8 @@ async function resolveSessionId() {
     storedToken = null;
     localStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem("wrennon_session_id");
+    localStorage.removeItem("wrennon_session_token");
   }
 
   if (stored && storedToken) {
@@ -352,6 +365,8 @@ async function resolveSessionId() {
     }
     localStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem("wrennon_session_id");
+    localStorage.removeItem("wrennon_session_token");
   }
 
   // No valid stored session — create a new one via backend
@@ -788,13 +803,17 @@ function connectSocket() {
       return;
     }
 
-    // 4401: the session token itself is invalid/expired — retrying with
-    // the same dead token will never succeed. Let the person know instead
-    // of silently retrying forever.
-    if (event.code === 4401) {
+    // 4401/4403: the session token itself is invalid/expired/cross-tenant —
+    // clear stale tokens and re-init fresh so client doesn't retry forever with dead credentials.
+    if (event.code === 4401 || event.code === 4403) {
       localStorage.removeItem(STORAGE_KEY);
       localStorage.removeItem(TOKEN_KEY);
-      appendMessage("system", "Your session has expired. Please refresh the page to start a new conversation.", false);
+      localStorage.removeItem("wrennon_session_id");
+      localStorage.removeItem("wrennon_session_token");
+      SESSION_ID = null;
+      SESSION_TOKEN = null;
+      widgetReconnectAttempts = 0;
+      resolveSessionId().then(() => connectSocket());
       return;
     }
 
@@ -874,7 +893,7 @@ function renderMarkdown(text) {
     }
 
     const numbered = trimmed.match(/^(\d+)[.)]\s+(.*)/);
-    const bulleted = trimmed.match(/^[-*•]\s+(.*)/);
+    const bulleted = trimmed.match(/^[-*•+⁃◦]\s+(.*)/);
     const blockquoted = trimmed.match(/^>\s*(.*)/);
 
     if (numbered || bulleted) {
@@ -1391,7 +1410,7 @@ function appendMessage(role, text, save = true, timestamp = Date.now(), name = n
   const isSameSender = Boolean(
     prevBubble &&
     prevBubble.classList.contains(`bubble-${uiRole}`) &&
-    (uiRole !== "agent" || (name && name === lastMsgName) || (!name && !lastMsgName))
+    (uiRole !== "agent" || !name || !lastMsgName || name === lastMsgName)
   );
 
   const isGrouped = Boolean(
@@ -1412,6 +1431,10 @@ function appendMessage(role, text, save = true, timestamp = Date.now(), name = n
     lastMsgRole = uiRole;
     lastMsgName = name;
   }
+  if (name) {
+    lastMsgName = name;
+  }
+  lastMsgRole = uiRole;
   lastMsgTime = timestamp;
 
   let displayText = text || "";

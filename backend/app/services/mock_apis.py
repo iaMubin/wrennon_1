@@ -13,6 +13,7 @@ docstring's "Returns" shape untouched, or downstream nodes will break.
 
 from __future__ import annotations
 from typing import Optional
+from app.logger import logger
 
 MOCK_CUSTOMERS = [   {   'id': 'CUST-1001',
         'name': 'Eleanor Vance',
@@ -395,7 +396,24 @@ def get_customer_info(email: str = None, phone: str = None, customer_id: str = N
         for c in MOCK_CUSTOMERS:
             if c["email"].lower() == email_lower:
                 return c
-    
+        try:
+            from app.services.store_seed import person_for
+            p = person_for(email_lower)
+            if p:
+                return {
+                    'id': f"CUST-{p.id if hasattr(p, 'id') else '1004'}",
+                    'name': p.name,
+                    'email': p.email,
+                    'phone': p.phone,
+                    'lifetime_value': '$368.50',
+                    'loyalty_tier': 'Gold',
+                    'recent_order': getattr(p, 'recent_order', '1004'),
+                    'tags': ['Verified Customer'],
+                    'total_orders': 2
+                }
+        except Exception as exc:
+            logger.debug("Seeded customer lookup by email failed (%s)", type(exc).__name__)
+
     if phone:
         for c in MOCK_CUSTOMERS:
             if c["phone"] == phone:
@@ -405,6 +423,23 @@ def get_customer_info(email: str = None, phone: str = None, customer_id: str = N
         for c in MOCK_CUSTOMERS:
             if c["id"].lower() == customer_id.lower().strip():
                 return c
+        try:
+            from app.services.store_seed import SEEDED_PERSONS
+            for p in SEEDED_PERSONS:
+                if str(getattr(p, 'id', '')).lower() == customer_id.lower().strip() or f"cust-{getattr(p, 'id', '')}".lower() == customer_id.lower().strip():
+                    return {
+                        'id': f"CUST-{p.id}",
+                        'name': p.name,
+                        'email': p.email,
+                        'phone': p.phone,
+                        'lifetime_value': '$368.50',
+                        'loyalty_tier': 'Gold',
+                        'recent_order': getattr(p, 'recent_order', '1004'),
+                        'tags': ['Verified Customer'],
+                        'total_orders': 2
+                    }
+        except Exception as exc:
+            logger.debug("Seeded customer lookup by id failed (%s)", type(exc).__name__)
                 
     return None
 

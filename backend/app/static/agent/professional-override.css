@@ -36,18 +36,57 @@
 /* ── 2. GLOBAL NAV RAIL (HIGH CONTRAST DOCK) ── */
 #global-nav,
 [data-theme] #global-nav,
-[data-theme^="dark"] #global-nav {
+[data-theme^="dark"] #global-nav,
+:root[data-theme] #global-nav,
+:root[data-theme^="dark"] #global-nav {
   width: 58px !important;
   min-width: 58px !important;
+  max-width: 58px !important;
+  height: 100% !important;
+  max-height: 100% !important;
+  background: var(--bg-nav) !important;
   background-color: var(--bg-nav) !important;
-  border-right: 1px solid var(--border) !important;
-  box-shadow: none !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 8px !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
   display: flex !important;
   flex-direction: column !important;
   align-items: center !important;
-  padding: 12px 0 !important;
+  padding: 10px 0 !important;
   z-index: 100 !important;
+  box-sizing: border-box !important;
   transition: background-color 0.18s ease, border-color 0.18s ease !important;
+}
+
+.global-nav-logo,
+#global-nav .global-nav-logo,
+:root[data-theme] #global-nav .global-nav-logo {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 100% !important;
+  height: 38px !important;
+  margin: 0 0 6px 0 !important;
+  padding: 0 !important;
+  cursor: default !important;
+  flex-shrink: 0 !important;
+}
+
+.global-nav-logo img,
+.global-nav-logo svg,
+#global-nav .global-nav-logo img,
+#global-nav .global-nav-logo svg,
+:root[data-theme] #global-nav .global-nav-logo img,
+:root[data-theme] #global-nav .global-nav-logo svg {
+  width: 30px !important;
+  height: 30px !important;
+  max-width: 30px !important;
+  max-height: 30px !important;
+  object-fit: contain !important;
+  display: block !important;
+  filter: none !important;
+  opacity: 1 !important;
+  visibility: visible !important;
 }
 
 [data-theme] .global-nav-btn {
@@ -179,7 +218,7 @@
   #view-conversations:not(.hidden) {
     background: var(--bg-base) !important;
     padding: 6px 8px !important;
-    gap: 6px !important;
+    gap: 4px !important;
     box-sizing: border-box !important;
     display: flex !important;
   }
@@ -196,6 +235,7 @@
     transform: none !important;
     background: transparent !important;
     border: none !important;
+    border-right: none !important;
     box-shadow: none !important;
     margin: 0 !important;
     padding: 0 !important;
@@ -241,11 +281,14 @@
     min-width: 0 !important;
   }
 
-  /* 1. Wrennon Branding Panel */
+  /* 1. Wrennon Branding Panel - background synchronized with nav bar using --bg-nav */
   #sidebar-header,
   [data-theme] #sidebar-header,
-  [data-theme^="dark"] #sidebar-header {
-    background: var(--bg-surface) !important;
+  [data-theme^="dark"] #sidebar-header,
+  :root[data-theme] #sidebar-header,
+  :root[data-theme^="dark"] #sidebar-header {
+    background: var(--bg-nav) !important;
+    background-color: var(--bg-nav) !important;
     border: 1px solid var(--border) !important;
     border-radius: 8px !important;
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
@@ -294,40 +337,48 @@
     margin: 0 !important;
   }
 
-  /* 3. Message List Panel */
+  /* 3. Message List Panel - transparent container, individual items are boxes */
   #conversation-list,
   [data-theme] #conversation-list {
-    background: var(--bg-surface) !important;
-    border: 1px solid var(--border) !important;
-    border-radius: 8px !important;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04) !important;
+    background: transparent !important;
+    background-color: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
     flex: 1 !important;
     overflow-y: auto !important;
-    padding: 6px 4px 10px 4px !important;
+    padding: 0 !important;
     margin: 0 !important;
     position: relative !important;
     box-sizing: border-box !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 3px !important;
   }
 
-  /* Message List Cards: reduced left/right margin */
+  /* Message List Cards: individual boxes, gap is halved (3px) */
   .conv-item,
   [data-theme] .conv-item {
-    margin: 0 4px 6px 4px !important;
-    padding: 10px 12px !important;
-    min-height: 100px !important;
+    background: var(--bg-surface) !important;
+    background-color: var(--bg-surface) !important;
+    border: 1px solid var(--border) !important;
     border-radius: 8px !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
+    margin: 0 0 3px 0 !important;
+    padding: 10px 12px !important;
+    min-height: 96px !important;
     box-sizing: border-box !important;
   }
 
-  /* Resizer Gutter */
+  /* Resizer Gutter - zero gap, 4px maintained by #view-conversations gap */
   #resizer,
   [data-theme] #resizer {
+    display: none !important;
+    width: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    pointer-events: none !important;
     background: transparent !important;
-    width: 6px !important;
-    margin: 0 -1px !important;
-    cursor: col-resize !important;
-    flex-shrink: 0 !important;
-    z-index: 5 !important;
   }
 
   #resizer::after,
@@ -347,8 +398,11 @@
     display: flex !important;
     flex-direction: column !important;
     height: 100% !important;
-    flex: 1 !important;
-    min-width: 500px !important;
+    min-height: 0 !important;
+    flex: 1 1 0% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    overflow: hidden !important;
   }
 
   /* Empty State Panel */
@@ -398,6 +452,8 @@
   #active-conversation > div[style*="display: flex"] {
     flex: 1 !important;
     display: flex !important;
+    min-height: 0 !important;
+    min-width: 0 !important;
     gap: 6px !important;
     overflow: hidden !important;
     background: transparent !important;
@@ -406,6 +462,8 @@
   /* Messages & Composer Box */
   #active-conversation > div[style*="display: flex"] > div:first-child {
     flex: 1 !important;
+    min-height: 0 !important;
+    min-width: 0 !important;
     border: 1px solid var(--border) !important;
     border-radius: 8px !important;
     background: var(--bg-surface) !important;
@@ -3818,12 +3876,15 @@ html[data-theme^="dark"] #conversation-header .tp-tag-chip,
   #empty-state {
     display: none !important;
   }
-  #active-conversation,
-  #active-conversation.hidden {
+  #active-conversation {
     display: flex !important;
     flex-direction: column !important;
     width: 100% !important;
     height: 100% !important;
+    min-height: 0 !important;
+  }
+  #active-conversation.hidden {
+    display: none !important;
   }
 
   /* ── 6. WhatsApp Active Chat Header ── */
@@ -6831,3 +6892,84 @@ html[data-theme^="dark"] .msg--user a {
 }
 
 
+
+/* ── Seen by Agent Indicator ── */
+.chat-seen-indicator,
+:root[data-theme] .chat-seen-indicator {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  align-self: flex-start !important;
+  margin: 4px 0 8px 12px !important;
+  padding: 3px 8px !important;
+  font-size: 11.5px !important;
+  line-height: 1.3 !important;
+  color: var(--text-muted, #64748b) !important;
+  background: var(--bg-surface-secondary, rgba(0, 0, 0, 0.04)) !important;
+  border-radius: 6px !important;
+  border: 1px solid var(--border-light, rgba(0, 0, 0, 0.08)) !important;
+  animation: fadeInSeen 0.2s ease-out !important;
+}
+
+:root[data-theme^="dark"] .chat-seen-indicator {
+  background: var(--bg-surface-secondary, rgba(255, 255, 255, 0.05)) !important;
+  border-color: var(--border-light, rgba(255, 255, 255, 0.1)) !important;
+  color: var(--text-muted, #94a3b8) !important;
+}
+
+.chat-seen-indicator svg {
+  color: var(--accent, #008060) !important;
+  flex-shrink: 0 !important;
+}
+
+.chat-seen-indicator strong {
+  color: var(--text-main, #0f172a) !important;
+  font-weight: 600 !important;
+}
+
+:root[data-theme^="dark"] .chat-seen-indicator strong {
+  color: var(--text-main, #f1f5f9) !important;
+}
+
+.chat-seen-indicator .seen-time {
+  opacity: 0.85 !important;
+}
+
+@keyframes fadeInSeen {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* ── Modern 5px Floating Pill Scrollbars ── */
+::-webkit-scrollbar {
+  width: 5px !important;
+  height: 5px !important;
+}
+::-webkit-scrollbar-track {
+  background: transparent !important;
+  margin: 6px 0 !important;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.35) !important;
+  border-radius: 9999px !important;
+  border: 1px solid transparent !important;
+  background-clip: padding-box !important;
+  min-height: 28px !important;
+  transition: background 0.15s ease !important;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.65) !important;
+}
+::-webkit-scrollbar-corner {
+  background: transparent !important;
+}
+[data-theme^="dark"] ::-webkit-scrollbar-thumb,
+:root[data-theme^="dark"] ::-webkit-scrollbar-thumb,
+html[data-theme^="dark"] ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.22) !important;
+}
+[data-theme^="dark"] ::-webkit-scrollbar-thumb:hover,
+:root[data-theme^="dark"] ::-webkit-scrollbar-thumb:hover,
+html[data-theme^="dark"] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.45) !important;
+}

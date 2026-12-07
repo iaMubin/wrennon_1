@@ -98,6 +98,9 @@ class ConversationState(TypedDict):
     session_id: NotRequired[str]
     tenant_id: NotRequired[str]
     client_ip: NotRequired[str]
+    merchant_name: NotRequired[Optional[str]]
+    ai_config: NotRequired[dict]
+    turn_id: NotRequired[str]
 
 def initial_state(
     customer_email: Optional[str] = None,

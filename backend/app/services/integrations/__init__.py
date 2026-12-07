@@ -1,16 +1,11 @@
-import os
+from app.config import env_value, settings
 from .base import EcommerceProvider, CRMProvider
+from .external_store import ExternalStoreProvider
 from .mock_provider import MockEcommerceProvider, MockCRMProvider
 from .shopify import ShopifyProvider
 from .zendesk import ZendeskProvider
 
-_raw_mock = os.environ.get("USE_MOCK_INTEGRATIONS")
-if _raw_mock is None and os.environ.get("APP_ENV") == "production":
-    raise RuntimeError(
-        "USE_MOCK_INTEGRATIONS must be set explicitly in production "
-        "(true = fake demo data, false = real Shopify/Zendesk). Refusing to guess."
-    )
-USE_MOCK = (_raw_mock or "true").lower() == "true"
+USE_MOCK = settings.use_mock_integrations if settings.use_mock_integrations is not None else settings.app_env != "production"
 
 class UnconfiguredEcommerceProvider(EcommerceProvider):
     """A tenant with no commerce integration. Answers "nothing found" to every
@@ -39,6 +34,14 @@ class UnconfiguredEcommerceProvider(EcommerceProvider):
 
     def track_purchase(self, *a, **k):
         return {"success": False}
+
+
+class UnconfiguredCRMProvider(CRMProvider):
+    def create_support_ticket(self, *a, **k):
+        return {"ticket_id": None, "status": "unconfigured"}
+
+    def reopen_support_ticket(self, ticket_id: str, conversation_summary: str):
+        return {"ticket_id": None, "status": "unconfigured"}
 
 
 _provider_cache: dict[str, tuple[float, EcommerceProvider]] = {}
@@ -76,17 +79,34 @@ def get_ecommerce_provider(tenant_id: str | None = None) -> EcommerceProvider:
     with SessionLocal() as db:   # unscoped on purpose: tenants is not a tenant-owned table
         tenant = db.get(Tenant, tid)
         provider: EcommerceProvider = UnconfiguredEcommerceProvider()
-        if tenant and tenant.is_active and tenant.shopify_store_url and tenant.shopify_token_enc:
+        if tenant and tenant.is_active and getattr(tenant, "store_api_url", None) and getattr(tenant, "store_api_secret_enc", None):
+            try:
+                pub = settings.external_store_public_url or tenant.store_api_url
+                provider = ExternalStoreProvider(tenant.store_api_url, decrypt(tenant.store_api_secret_enc), public_store_url=pub)
+            except (SecretsUnavailable, ValueError):
+                provider = UnconfiguredEcommerceProvider()
+        elif tenant and tenant.is_active and tenant.shopify_store_url and tenant.shopify_token_enc:
             try:
                 provider = ShopifyProvider(decrypt(tenant.shopify_token_enc), tenant.shopify_store_url,
-                                           api_version=os.environ.get("SHOPIFY_API_VERSION") or None)
+                                           api_version=settings.shopify_api_version or None)
             except SecretsUnavailable:
                 provider = UnconfiguredEcommerceProvider()
+        # A tenant with no credentials must never inherit the default store or
+        # demo catalog. Mock data is still tenant data, so fail closed here too.
     _provider_cache[tid] = (time.monotonic(), provider)
     return provider
 
 
 def _default_ecommerce_provider() -> EcommerceProvider:
+    if external_store_enabled():
+        url = env_value("EXTERNAL_STORE_URL", settings.external_store_url or "")
+        secret = env_value("EXTERNAL_STORE_SECRET", settings.external_store_secret or "")
+        if url and secret:
+            return ExternalStoreProvider(
+                url,
+                secret,
+                public_store_url=env_value("STORE_PUBLIC_URL", settings.store_public_url or "") or settings.external_store_public_url or url,
+            )
     # The built-in storefront database is single-merchant (its tables have no
     # tenant_id), so it only ever backs the DEFAULT tenant.
     if store_db_enabled():
@@ -95,14 +115,15 @@ def _default_ecommerce_provider() -> EcommerceProvider:
     if USE_MOCK:
         return MockEcommerceProvider()
 
-    api_key = os.environ.get("SHOPIFY_API_KEY", "")
-    store_url = os.environ.get("SHOPIFY_STORE_URL", "")
+    api_key = env_value("SHOPIFY_API_KEY", settings.shopify_api_key or "")
+    store_url = env_value("SHOPIFY_STORE_URL", settings.shopify_store_url or "")
     if not api_key or not store_url:
         raise RuntimeError(
             "USE_MOCK_INTEGRATIONS=false requires SHOPIFY_API_KEY (Admin API access token) "
             "and SHOPIFY_STORE_URL (e.g. your-store.myshopify.com)."
         )
-    return ShopifyProvider(api_key, store_url, api_version=os.environ.get("SHOPIFY_API_VERSION") or None)
+    api_version = env_value("SHOPIFY_API_VERSION", settings.shopify_api_version or "")
+    return ShopifyProvider(api_key, store_url, api_version=api_version or None)
 
 
 def get_crm_provider(tenant_id: str | None = None) -> CRMProvider:
@@ -111,28 +132,22 @@ def get_crm_provider(tenant_id: str | None = None) -> CRMProvider:
     if USE_MOCK:
         return MockCRMProvider()
     if tenant_id and tenant_id != DEFAULT_TENANT_ID:
-        # Zendesk credentials are still process-wide; a non-default tenant must not
-        # open tickets in the default tenant's helpdesk.
-        return MockCRMProvider()
+        # Process-wide Zendesk credentials must never be presented as a ticket
+        # for a different merchant.
+        return UnconfiguredCRMProvider()
     
-    api_token = os.environ.get("ZENDESK_API_TOKEN", "")
-    subdomain = os.environ.get("ZENDESK_SUBDOMAIN", "")
-    email = os.environ.get("ZENDESK_EMAIL", "")
+    api_token = settings.zendesk_api_token or ""
+    subdomain = settings.zendesk_subdomain or ""
+    email = settings.zendesk_email or ""
     return ZendeskProvider(api_token, subdomain, email)
 
-def env_value(key, default=""):
-    """os.environ first, then the .env file. The app loads .env through pydantic-settings, which does NOT fill os.environ."""
-    value = os.environ.get(key)
-    if value is None:
-        try:
-            with open(".env", encoding="utf-8") as fh:
-                for line in fh:
-                    k, _, v = line.strip().partition("=")
-                    if k.strip() == key:
-                        return v.strip().strip("\"'")
-        except OSError:
-            pass
-    return default if value is None else value
-
 def store_db_enabled():
-    return env_value("ECOMMERCE_PROVIDER").strip().lower() == "store_db"
+    return env_value("ECOMMERCE_PROVIDER", settings.ecommerce_provider).strip().lower() == "store_db"
+
+
+def external_store_enabled():
+    if env_value("ECOMMERCE_PROVIDER", settings.ecommerce_provider).strip().lower() == "external_store":
+        return True
+    url = env_value("EXTERNAL_STORE_URL", settings.external_store_url or "")
+    secret = env_value("EXTERNAL_STORE_SECRET", settings.external_store_secret or "")
+    return bool(url and secret)

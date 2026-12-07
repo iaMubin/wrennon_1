@@ -97,7 +97,12 @@ def live_server():
 
     for f in ("real_server_test.db", "real_server_test.db-shm", "real_server_test.db-wal"):
         if os.path.exists(f):
-            os.remove(f)
+            for _ in range(10):
+                try:
+                    os.remove(f)
+                    break
+                except PermissionError:
+                    time.sleep(0.1)
 
 
 def test_agent_websocket_auth_failure_delivers_real_close_code_over_real_server(live_server):

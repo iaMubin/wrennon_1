@@ -8,10 +8,14 @@ from fastapi.testclient import TestClient
 
 import app.realtime.websocket_routes as wr
 
-wr.TYPING_STOPPED_GRACE_SECONDS = 0.6  # sped up for tests
-
 manager_call_log = []
 final_reply_call_log = []
+
+
+@pytest.fixture(autouse=True)
+def _fast_debounce(monkeypatch):
+    monkeypatch.setattr(wr, "TYPING_STOPPED_GRACE_SECONDS", 0.15)
+    monkeypatch.setattr(wr, "TYPING_ACTIVE_SAFETY_CAP_SECONDS", 0.6)
 
 
 async def slow_manager_llm(messages, *a, **kw):
@@ -43,7 +47,6 @@ def _setup_client():
     return client, init_resp.json()["session_id"], init_resp.json()["token"]
 
 
-@pytest.mark.skip(reason="Needs update for new websocket routing debounce logic")
 def test_message_arriving_mid_flight_cancels_and_merges_into_one_reply():
     """The core scenario from the transcript: message A starts processing
     (slow Manager call), and before it finishes, message B arrives. The
@@ -59,22 +62,19 @@ def test_message_arriving_mid_flight_cancels_and_merges_into_one_reply():
 
         with client.websocket_connect(f"/ws/customer/{session_id}?token={token}") as ws:
             ws.send_json({"message": "How do I file a warranty claim?"})
-            time.sleep(0.15)  # let it get into the (slow) manager call
+            # Wait past the 0.15s debounce grace window so message 1 is genuinely in-flight inside slow_manager_llm
+            deadline = time.time() + 2.0
+            while not manager_call_log and time.time() < deadline:
+                time.sleep(0.05)
+            assert len(manager_call_log) == 1
             ws.send_json({"message": "It's for a backpack I bought in March."})
 
             reply = ws.receive_json()
-            print("REPLY:", reply)
+            assert "reply" in reply
 
-            # Confirm nothing else arrives afterward (i.e. truly ONE reply,
-            # not one now and a stale one trickling in later)
-            try:
-                second = ws.receive_json(timeout=1.5)
-                print("UNEXPECTED SECOND REPLY:", second)
-                assert False, "Received a second reply — should have been exactly one merged reply"
-            except Exception:
-                pass  # expected: no second message within the window
+            # Allow another second to verify no duplicate/stale reply trickles in
+            time.sleep(0.8)
 
-    print("final_reply_call_log:", final_reply_call_log)
     assert len(final_reply_call_log) == 1, f"Expected exactly one final reply generation, got {len(final_reply_call_log)}"
     last_call_texts = final_reply_call_log[0]
     assert any("warranty" in t.lower() for t in last_call_texts)
@@ -83,10 +83,9 @@ def test_message_arriving_mid_flight_cancels_and_merges_into_one_reply():
     assert "warranty" in reply["reply"].lower()
 
 
-@pytest.mark.skip(reason="Needs update for new websocket routing debounce logic")
 def test_no_typing_no_new_message_reply_sent_immediately_with_no_delay():
     """Baseline: if nobody is typing when a reply becomes ready, it should
-    be sent immediately, with no added hold delay."""
+    be sent promptly after the short quiet grace window, with no extra hold."""
     manager_call_log.clear()
     final_reply_call_log.clear()
     client, session_id, token = _setup_client()
@@ -104,17 +103,13 @@ def test_no_typing_no_new_message_reply_sent_immediately_with_no_delay():
         with client.websocket_connect(f"/ws/customer/{session_id}?token={token}") as ws:
             start = time.time()
             ws.send_json({"message": "hello"})
-            reply = ws.receive_json()
+            ws.receive_json()
             elapsed = time.time() - start
-            print(f"Reply arrived in {elapsed:.2f}s")
 
     assert len(final_reply_call_log) == 1
-    # Should arrive quickly — well under the grace period, since nobody
-    # was typing when the reply became ready.
-    assert elapsed < 2.0
+    assert elapsed < 1.5
 
 
-@pytest.mark.skip(reason="Needs update for new websocket routing debounce logic")
 def test_typing_during_hold_window_without_follow_up_releases_original_reply():
     """If the customer starts typing right as a reply becomes ready, but
     then stops WITHOUT sending anything, the original (unmodified) reply
@@ -124,6 +119,7 @@ def test_typing_during_hold_window_without_follow_up_releases_original_reply():
     client, session_id, token = _setup_client()
 
     async def fast_manager_llm(messages, *a, **kw):
+        await asyncio.sleep(0.1)
         return json.dumps({
             "reasoning": "ok", "tools_to_run": [], "ready_to_respond": True,
             "handoff_required": False, "handoff_reason": "", "resolved_required": False,
@@ -135,13 +131,12 @@ def test_typing_during_hold_window_without_follow_up_releases_original_reply():
 
         with client.websocket_connect(f"/ws/customer/{session_id}?token={token}") as ws:
             ws.send_json({"message": "what is your refund policy"})
-            time.sleep(0.05)
-            # Customer starts typing right as the (fast) reply is likely
-            # becoming ready, but never actually sends anything.
+            time.sleep(0.18)  # right while fast_manager_llm is running
             ws.send_json({"type": "typing"})
+            time.sleep(0.05)
+            ws.send_json({"type": "stopped_typing"})
 
             reply = ws.receive_json()
-            print("REPLY (after typing fizzled out):", reply)
 
     assert len(final_reply_call_log) == 1
     assert "refund policy" in reply["reply"].lower()

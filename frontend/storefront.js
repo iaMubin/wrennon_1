@@ -11,7 +11,8 @@
   };
   var EXT = ['jpg', 'jpeg', 'png', 'webp'];
   var IS_LOCAL = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
-  var API = window.SF_API || (IS_LOCAL ? 'http://127.0.0.1:8000/api/store' : 'https://wrennon-1.onrender.com/api/store');
+  var _STATIC_PORTS = ['3000', '5173', '8001', '8002', '8080'];
+  var API = window.SF_API || (IS_LOCAL ? ((location.protocol !== 'file:' && _STATIC_PORTS.indexOf(location.port) === -1) ? (location.origin + '/api/store') : 'http://127.0.0.1:8000/api/store') : 'https://wrennon-1.onrender.com/api/store');
   var LIVE = false;   // true once the catalog has been loaded from the store database
   var PAGE = document.body.getAttribute('data-page');
   var selSize = null;   // size currently chosen on the product page (shared with the chatbot context)
@@ -315,13 +316,38 @@
     api('/auth/me').then(function (r) { if (r.status === 401) { clearAuth(); updateAcct(); throw new Error('out'); } if (!r.ok) throw new Error('err'); return r.json(); }).then(function (d) {
       var c = d.customer;
       var rows = d.orders.map(function (o) {
-        return '<details class="sf-order"><summary><span class="sf-order__id">#' + esc(o.order_id) + '</span><span>' + esc(o.order_date) + '</span>' + statusBadge(o.status) + '<b>' + esc(o.total_amount) + '</b></summary><div class="sf-order__body">' + orderView(o) + (o.status === 'processing' ? '<button type="button" class="sf-btn sf-btn--ghost sf-cancel" data-cancel="' + esc(o.order_id) + '">Cancel this order</button>' : '') + '</div></details>';
+        return '<details class="sf-order"><summary><span class="sf-order__id">#' + esc(o.order_id) + '</span><span>' + esc(o.order_date) + '</span>' + statusBadge(o.status) + '<b>' + esc(o.total_amount) + '</b></summary><div class="sf-order__body">' + orderView(o) + (o.status === 'processing' ? '<button type="button" class="sf-btn sf-btn--ghost sf-cancel" data-cancel="' + esc(o.order_id) + '">Cancel this order</button>' : '') + (o.status === 'delivered' ? '<button type="button" class="sf-btn sf-btn--ghost sf-return" data-return="' + esc(o.order_id) + '">Request a return</button>' : '') + '</div></details>';
       }).join('') || '<p class="sf-empty">No orders yet. <a href="shop.html">Start shopping</a>.</p>';
       m.innerHTML = '<section class="sf-page-head"><div class="sf-wrap"><p class="sf-eyebrow">' + esc(c.loyalty_tier) + ' member</p><h1>Welcome back, ' + esc(c.name.split(' ')[0]) + '.</h1><p>' + esc(c.email) + '</p></div></section>' +
         '<section class="sf-sec sf-sec--tight"><div class="sf-wrap sf-narrow"><div class="sf-stats"><div><b>' + c.total_orders + '</b><span>Orders</span></div><div><b>' + esc(c.lifetime_value) + '</b><span>Lifetime spend</span></div><div><b>' + esc(c.member_since || '') + '</b><span>Member since</span></div></div>' +
-        '<h2 class="sf-h2">Order history</h2><div class="sf-orders">' + rows + '</div><p class="sf-note sf-help-note">Need help with an order? Open the chat in the corner. We already know it\u2019s you.</p><button type="button" class="sf-btn sf-btn--ghost" id="sf-out">Sign out</button></div></section>';
+        '<h2 class="sf-h2">Order history</h2><div class="sf-orders">' + rows + '</div><h2 class="sf-h2">Return requests</h2><div id="sf-return-requests"><p class="sf-empty">Loading return requests\u2026</p></div><p class="sf-note sf-help-note">Need help with an order? Open the chat in the corner. We already know it\u2019s you.</p><button type="button" class="sf-btn sf-btn--ghost" id="sf-out">Sign out</button></div></section>';
       $('#sf-out').addEventListener('click', function () { clearAuth(); location.href = 'index.html'; });
+      api('/returns').then(function (r) { if (!r.ok) throw new Error('returns'); return r.json(); }).then(function (data) {
+        var list = $('#sf-return-requests');
+        var requests = data.return_requests || [];
+        list.innerHTML = requests.length ? requests.map(function (ret) {
+          return '<div class="sf-sum"><div class="sf-sum__row"><b>Order #' + esc(ret.order_id) + '</b>' + statusBadge(ret.status) + '</div><p>' + esc(ret.reason) + '</p><small>Request ' + esc(ret.return_id) + ' · ' + esc(ret.created_at) + '</small></div>';
+        }).join('') : '<p class="sf-empty">No return requests yet.</p>';
+        requests.filter(function (ret) { return ret.status === 'pending' || ret.status === 'approved'; }).forEach(function (ret) {
+          var button = m.querySelector('[data-return="' + CSS.escape(ret.order_id) + '"]');
+          if (button) { button.disabled = true; button.textContent = 'Return requested'; }
+        });
+      }).catch(function () { var list = $('#sf-return-requests'); if (list) list.innerHTML = '<p class="sf-empty">Return request status is temporarily unavailable.</p>'; });
       m.addEventListener('click', function (e) {
+        var returnButton = e.target.closest('[data-return]');
+        if (returnButton) {
+          var returnOrder = returnButton.getAttribute('data-return');
+          var reason = window.prompt('Why would you like to return this order?');
+          if (!reason || reason.trim().length < 3) return;
+          returnButton.disabled = true; returnButton.textContent = 'Sending request…';
+          var key = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ('ret-' + Date.now() + '-' + Math.random().toString(36).slice(2));
+          api('/orders/' + encodeURIComponent(returnOrder) + '/returns', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ reason: reason.trim() }) })
+            .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+            .then(function (res) { if (res.ok) { toast('<b>Return request sent</b>Order #' + esc(returnOrder) + '<span>Our team will review it.</span>'); accountPage(); }
+              else { returnButton.disabled = false; returnButton.textContent = 'Request a return'; var detail = res.j && res.j.detail; toast('<b>Could not request a return</b>' + esc(typeof detail === 'string' ? detail : (detail && detail.message) || 'Please check the order and try again.')); }
+            }).catch(function () { returnButton.disabled = false; returnButton.textContent = 'Request a return'; });
+          return;
+        }
         var b = e.target.closest('[data-cancel]'); if (!b) return;
         var id = b.getAttribute('data-cancel');
         if (!window.confirm('Cancel order #' + id + '? This cannot be undone.')) return;

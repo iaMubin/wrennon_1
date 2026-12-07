@@ -6,17 +6,32 @@ __pycache__/
 venv/
 data/chroma_store/
 data/*.db
-.git/
+data/*.db-wal
+data/*.db-shm
+data/backups/
+data/*.jsonl
+uploads/
+*.db
+*.db-wal
+*.db-shm
 *.log
+*.zip
+*.png
 tests/
 requirements-dev.txt
 ruff.toml
 .pytest_cache/
+.ruff_cache/
+.benchmarks/
 .coverage
 evals/
+scratch/
 
 # Dev/demo tooling: not needed at runtime, no reason to ship it in the prod image
 load_test/
+check.py
+dev_check_*.py
+bot_eval_report.json
 scripts/dev_check_*.py
 scripts/seed_*.py
 scripts/shift_dates.py

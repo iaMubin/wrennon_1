@@ -66,21 +66,39 @@
 
 /* ── Conversation list panel ── */
 :root[data-theme] #sidebar {
-  background: var(--bg-panel) !important;
-  border-right: 1px solid var(--border) !important;
+  background: transparent !important;
+  border: none !important;
+  border-right: none !important;
+  box-shadow: none !important;
 }
 
 :root[data-theme] #sidebar-header {
-  background: var(--bg-panel) !important;
-  border-bottom: 1px solid var(--border-subtle) !important;
+  background: var(--bg-nav) !important;
+  background-color: var(--bg-nav) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 8px !important;
 }
 
 :root[data-theme] #resizer {
-  background: transparent !important;
+  display: none !important;
+  width: 0 !important;
+  border: none !important;
+  pointer-events: none !important;
 }
 
 :root[data-theme] #conversation-list {
-  background: var(--bg-panel) !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+:root[data-theme] .conv-item {
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 8px !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
+  margin-bottom: 3px !important;
 }
 
 :root[data-theme] #section-tabs {
@@ -1532,7 +1550,8 @@ html[data-theme] .wait-badge--normal {
   border-top: 1px solid var(--border-subtle);
 }
 
-border-radius: 8px !important;
+:root[data-theme] .customer-sidebar {
+  border-radius: 8px !important;
 border: 1px solid var(--border) !important;
 background: var(--bg-surface) !important;
 box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05) !important;
@@ -3221,5 +3240,3139 @@ opacity 0.2s ease !important;
   :root[data-theme] .skeleton,
   :root[data-theme] .is-loading .metric-num-enterprise {
     animation: none !important;
+  }
+}
+
+/* ==========================================================================
+   WORKSPACE SETTINGS, PROFILE POPOVER & DENSITY SYSTEM (Enterprise Grade)
+   Strictly tokenized via theme.css so all 6 palettes render with precision.
+   ========================================================================== */
+.settings-search-hidden { display: none !important; }
+
+/* ── Profile Popover & Trigger ── */
+:root[data-theme] .ag-profile-anchor {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  margin-bottom: 6px;
+  position: relative;
+}
+
+:root[data-theme] .ag-profile-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease;
+}
+
+:root[data-theme] .ag-profile-trigger:hover {
+  background: var(--rail-hover);
+  border-color: var(--border-subtle);
+}
+
+:root[data-theme] .ag-nav-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+  border: 1px solid var(--border);
+}
+
+:root[data-theme] .ag-nav-status-dot {
+  position: absolute;
+  bottom: 3px;
+  right: 3px;
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--bg-nav);
+  box-sizing: content-box;
+  z-index: 2;
+}
+
+:root[data-theme] .dot--away {
+  background: var(--warning) !important;
+  box-shadow: none !important;
+  animation: none !important;
+}
+
+:root[data-theme] #profile-dropdown.ag-profile-popover {
+  position: absolute !important;
+  left: calc(100% + 10px) !important;
+  right: auto !important;
+  top: auto !important;
+  bottom: 0 !important;
+  width: 248px !important;
+  padding: 6px !important;
+  margin: 0 !important;
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--line) !important;
+  border-radius: 14px !important;
+  box-shadow: var(--shadow-xl) !important;
+  z-index: 9500 !important;
+  transform: none !important;
+  text-align: left !important;
+  backdrop-filter: none !important;
+}
+
+:root[data-theme] .ag-popover-identity {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 10px 11px;
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: 4px;
+}
+
+:root[data-theme] .ag-popover-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  flex-shrink: 0;
+}
+
+:root[data-theme] .ag-popover-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+:root[data-theme] .ag-popover-name {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink);
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-theme] .ag-popover-role {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  text-transform: capitalize;
+  line-height: 1.2;
+}
+
+:root[data-theme] .ag-popover-section {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 2px 0;
+}
+
+:root[data-theme] .ag-popover-section-label {
+  padding: 4px 8px 3px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+:root[data-theme] .ag-popover-divider {
+  height: 1px;
+  background: var(--border-subtle);
+  margin: 4px 2px;
+}
+
+:root[data-theme] #profile-dropdown .theme-option {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  padding: 7px 9px !important;
+  border-radius: 8px !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+  color: var(--ink) !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+}
+
+:root[data-theme] #profile-dropdown .theme-option:hover {
+  background: var(--bg-hover) !important;
+}
+
+:root[data-theme] #profile-dropdown .theme-option.active {
+  background: var(--accent-soft) !important;
+  color: var(--accent-soft-ink) !important;
+  border-color: var(--accent-border) !important;
+}
+
+:root[data-theme] #profile-dropdown .ag-popover-action {
+  justify-content: flex-start !important;
+}
+
+:root[data-theme] #profile-dropdown .ag-popover-action svg {
+  color: var(--ink-muted);
+  flex-shrink: 0;
+}
+
+:root[data-theme] #profile-dropdown .ag-popover-action:hover svg {
+  color: var(--ink);
+}
+
+:root[data-theme] #profile-dropdown .ag-popover-danger {
+  color: var(--danger) !important;
+}
+
+:root[data-theme] #profile-dropdown .ag-popover-danger svg {
+  color: var(--danger) !important;
+}
+
+:root[data-theme] #profile-dropdown .ag-popover-danger:hover {
+  background: var(--danger-bg) !important;
+  color: var(--danger-ink) !important;
+}
+
+:root[data-theme] .ag-status-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+:root[data-theme] .ag-status-choice .dot {
+  position: static !important;
+  width: 8px !important;
+  height: 8px !important;
+  box-shadow: none !important;
+  animation: none !important;
+}
+
+/* ── Settings Modal Shell ── */
+:root[data-theme] .settings-modal-backdrop {
+  background: rgba(8, 12, 22, 0.56) !important;
+  backdrop-filter: blur(10px) !important;
+  -webkit-backdrop-filter: blur(10px) !important;
+  padding: 24px !important;
+}
+
+:root[data-theme] .settings-modal-card.ag-studio-modal {
+  width: min(1060px, calc(100vw - 48px)) !important;
+  max-width: 1060px !important;
+  height: min(760px, calc(100vh - 56px)) !important;
+  max-height: 760px !important;
+  min-height: 540px !important;
+  border-radius: 18px !important;
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--line) !important;
+  box-shadow: var(--shadow-2xl), 0 0 0 1px color-mix(in srgb, var(--line) 45%, transparent) !important;
+  color: var(--ink) !important;
+  overflow: hidden !important;
+}
+
+/* ── Header ── */
+:root[data-theme] .ag-modal-header {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  min-height: 72px !important;
+  height: auto !important;
+  padding: 15px 22px !important;
+  gap: 18px !important;
+  background: var(--bg-surface) !important;
+  border-bottom: 1px solid var(--line) !important;
+}
+
+:root[data-theme] .ag-header-left {
+  min-width: 0;
+  flex: 1;
+}
+
+:root[data-theme] .ag-header-brand {
+  display: flex !important;
+  align-items: center !important;
+  gap: 12px !important;
+}
+
+:root[data-theme] .ag-header-icon {
+  width: 36px !important;
+  height: 36px !important;
+  border-radius: 10px !important;
+  background: var(--accent-soft) !important;
+  border: 1px solid var(--accent-border) !important;
+  color: var(--accent-soft-ink) !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+:root[data-theme] .ag-title-row {
+  align-items: flex-start !important;
+}
+
+:root[data-theme] .ag-modal-title {
+  font-size: 16.5px !important;
+  font-weight: 700 !important;
+  letter-spacing: -.025em !important;
+  line-height: 1.25 !important;
+  color: var(--ink) !important;
+}
+
+:root[data-theme] .ag-modal-subtitle {
+  margin: 2px 0 0 0;
+  color: var(--ink-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+:root[data-theme] .ag-header-right {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  gap: 10px !important;
+  flex: 0 1 auto !important;
+}
+
+:root[data-theme] .ag-search-container {
+  position: relative;
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  width: 268px !important;
+  max-width: 300px !important;
+  min-height: 36px !important;
+  padding: 5px 10px !important;
+  border-radius: 10px !important;
+  background: var(--bg-base) !important;
+  border: 1px solid var(--line) !important;
+  transition: border-color .15s ease, box-shadow .15s ease, background .15s ease, width .18s ease !important;
+}
+
+:root[data-theme] .ag-search-container:focus-within {
+  width: 300px !important;
+  max-width: 320px !important;
+  background: var(--bg-surface) !important;
+  border-color: var(--border-focus) !important;
+  box-shadow: var(--ui-focus-ring) !important;
+}
+
+:root[data-theme] .ag-search-icon {
+  color: var(--ink-muted) !important;
+  flex-shrink: 0;
+}
+
+:root[data-theme] .ag-search-container input {
+  background: transparent !important;
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+  font-size: 12.5px !important;
+  color: var(--ink) !important;
+  width: 100% !important;
+  padding: 0 !important;
+}
+
+:root[data-theme] .ag-search-container input:focus,
+:root[data-theme] .ag-search-container input:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+:root[data-theme] .ag-search-container input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+:root[data-theme] .ag-search-container input::placeholder {
+  color: var(--ink-muted) !important;
+}
+
+:root[data-theme] .ag-search-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--bg-active);
+  color: var(--ink-soft);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+:root[data-theme] .ag-search-clear:hover {
+  background: var(--border-strong);
+  color: var(--ink);
+}
+
+:root[data-theme] .ag-kbd-shortcut {
+  padding: 2px 6px !important;
+  border-radius: 6px !important;
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--line) !important;
+  color: var(--ink-muted) !important;
+  font-size: 10px !important;
+  font-weight: 600 !important;
+  white-space: nowrap;
+}
+
+:root[data-theme] .ag-close-btn {
+  width: 34px !important;
+  height: 34px !important;
+  border-radius: 10px !important;
+  background: var(--bg-base) !important;
+  border: 1px solid var(--border-subtle) !important;
+  color: var(--ink-soft) !important;
+}
+
+:root[data-theme] .ag-close-btn:hover {
+  background: var(--bg-hover) !important;
+  border-color: var(--line) !important;
+  color: var(--ink) !important;
+}
+
+/* ── Two-Column Body & Left Rail ── */
+:root[data-theme] .ag-modal-body {
+  display: grid !important;
+  grid-template-columns: 232px minmax(0, 1fr) !important;
+  flex: 1 !important;
+  min-height: 0 !important;
+}
+
+:root[data-theme] .ag-sidebar-nav {
+  width: auto !important;
+  min-width: 0 !important;
+  gap: 3px !important;
+  padding: 16px 12px !important;
+  background: var(--bg-panel) !important;
+  border-right: 1px solid var(--line) !important;
+  display: flex !important;
+  flex-direction: column !important;
+}
+
+:root[data-theme] .ag-nav-group-label {
+  margin-top: 14px !important;
+  padding: 6px 10px 4px !important;
+  font-size: 10px !important;
+  font-weight: 700 !important;
+  letter-spacing: .09em !important;
+  color: var(--ink-muted) !important;
+}
+
+:root[data-theme] .ag-nav-group-label:first-child {
+  margin-top: 0 !important;
+  padding-top: 2px !important;
+}
+
+:root[data-theme] .ag-nav-item {
+  min-height: 37px !important;
+  padding: 7px 10px !important;
+  gap: 10px !important;
+  border-radius: 9px !important;
+  color: var(--ink-soft) !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  border: 1px solid transparent !important;
+  transition: background .14s ease, color .14s ease, border-color .14s ease !important;
+}
+
+:root[data-theme] .ag-nav-item svg {
+  width: 16px;
+  height: 16px;
+  color: var(--ink-muted) !important;
+  flex-shrink: 0;
+}
+
+:root[data-theme] .ag-nav-item:hover {
+  transform: none !important;
+  background: var(--bg-hover) !important;
+  color: var(--ink) !important;
+}
+
+:root[data-theme] .ag-nav-item:hover svg {
+  color: var(--ink) !important;
+}
+
+:root[data-theme] .ag-nav-item.active {
+  background: var(--accent-soft) !important;
+  color: var(--accent-soft-ink) !important;
+  border-color: var(--accent-border) !important;
+  font-weight: 600 !important;
+}
+
+:root[data-theme] .ag-nav-item.active svg {
+  color: var(--accent-soft-ink) !important;
+}
+
+:root[data-theme] .ag-nav-item.active::before {
+  display: none !important;
+}
+
+:root[data-theme] .ag-nav-item.active::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  flex: 0 0 6px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+:root[data-theme] .ag-sidebar-spacer {
+  flex: 1;
+}
+
+:root[data-theme] .ag-nav-utility {
+  margin-top: 10px;
+  border-top: 1px solid var(--border-subtle) !important;
+  padding-top: 10px !important;
+  border-radius: 9px !important;
+  color: var(--ink-muted) !important;
+}
+
+:root[data-theme] .ag-nav-utility .ag-ext-icon {
+  margin-left: auto;
+  width: 13px;
+  height: 13px;
+  opacity: .75;
+}
+
+/* ── Content Area ── */
+:root[data-theme] .ag-content-area {
+  min-height: 0;
+  padding: 22px clamp(22px, 3.4vw, 38px) 32px !important;
+  background: var(--bg-base) !important;
+  overflow-y: auto !important;
+}
+
+:root[data-theme] .settings-panel {
+  max-width: 820px;
+  margin-inline: auto;
+}
+
+:root[data-theme] .ag-panel-heading {
+  margin-bottom: 16px !important;
+  padding-bottom: 12px !important;
+  border-bottom: 1px solid var(--line) !important;
+}
+
+:root[data-theme] .ag-panel-heading--split {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+:root[data-theme] .ag-heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+:root[data-theme] .ag-panel-title {
+  margin: 0 !important;
+  font-size: 20px !important;
+  font-weight: 700 !important;
+  letter-spacing: -.03em !important;
+  line-height: 1.25 !important;
+  color: var(--ink) !important;
+}
+
+:root[data-theme] .ag-panel-desc {
+  max-width: 620px;
+  margin: 5px 0 0 0 !important;
+  font-size: 12.5px !important;
+  line-height: 1.55 !important;
+  color: var(--ink-muted) !important;
+}
+
+:root[data-theme] .ag-group-label {
+  margin: 20px 0 8px 2px !important;
+  font-size: 10.5px !important;
+  font-weight: 700 !important;
+  letter-spacing: .09em !important;
+  text-transform: uppercase !important;
+  color: var(--ink-muted) !important;
+}
+
+:root[data-theme] .ag-group-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 22px 2px 8px;
+}
+
+:root[data-theme] .ag-group-tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+:root[data-theme] .ag-settings-group {
+  overflow: hidden;
+  border: 1px solid var(--line) !important;
+  border-radius: 13px !important;
+  background: var(--bg-surface) !important;
+  box-shadow: var(--shadow-xs) !important;
+  margin-bottom: 16px !important;
+}
+
+:root[data-theme] .ag-card-pad {
+  padding: 16px 18px !important;
+}
+
+:root[data-theme] .ag-card-pad-sm {
+  padding: 10px !important;
+}
+
+:root[data-theme] .ag-card-lead {
+  margin-bottom: 12px;
+}
+
+:root[data-theme] .ag-setting-row {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  min-height: 64px !important;
+  padding: 14px 18px !important;
+  gap: 20px !important;
+  border-bottom: 1px solid var(--border-subtle) !important;
+  transition: background .12s ease !important;
+}
+
+:root[data-theme] .ag-setting-row:last-child {
+  border-bottom: 0 !important;
+}
+
+:root[data-theme] .ag-setting-row:hover {
+  background: color-mix(in srgb, var(--bg-hover) 55%, transparent) !important;
+}
+
+:root[data-theme] .ag-setting-info {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+:root[data-theme] .ag-setting-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  letter-spacing: -.01em;
+  color: var(--ink) !important;
+}
+
+:root[data-theme] .ag-setting-desc {
+  max-width: 530px;
+  font-size: 12px !important;
+  line-height: 1.5 !important;
+  color: var(--ink-muted) !important;
+}
+
+:root[data-theme] .ag-inline-meta {
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+
+:root[data-theme] .ag-setting-control {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  gap: 10px !important;
+  flex: 0 0 auto !important;
+}
+
+/* ── Controls: Toggle Switches, Segmented Pills, Buttons, Inputs ── */
+:root[data-theme] .ag-toggle-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 40px;
+  height: 22px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+:root[data-theme] .ag-toggle-switch input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+:root[data-theme] .ag-toggle-slider {
+  position: relative;
+  width: 40px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--bg-active);
+  border: 1px solid var(--border-strong);
+  transition: background .18s ease, border-color .18s ease, box-shadow .18s ease;
+}
+
+:root[data-theme] .ag-toggle-slider::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+  box-shadow: var(--shadow-xs);
+  transition: transform .18s cubic-bezier(0.16, 1, 0.3, 1), background .18s ease;
+}
+
+:root[data-theme] .ag-toggle-switch input:checked + .ag-toggle-slider {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+:root[data-theme] .ag-toggle-switch input:checked + .ag-toggle-slider::before {
+  transform: translateX(18px);
+  background: var(--accent-ink);
+  border-color: transparent;
+}
+
+:root[data-theme] .ag-toggle-switch input:focus-visible + .ag-toggle-slider {
+  box-shadow: var(--ui-focus-ring);
+}
+
+:root[data-theme] .ag-segmented-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
+}
+
+:root[data-theme] .ag-seg-pill {
+  min-height: 29px;
+  padding: 4px 11px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-soft);
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background .14s ease, color .14s ease, border-color .14s ease, box-shadow .14s ease;
+}
+
+:root[data-theme] .ag-seg-pill:hover {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--bg-surface) 45%, transparent);
+}
+
+:root[data-theme] .ag-seg-pill.active {
+  background: var(--bg-surface);
+  color: var(--ink);
+  border-color: var(--border-strong);
+  font-weight: 600;
+  box-shadow: var(--shadow-xs);
+}
+
+:root[data-theme] .ag-primary-btn,
+:root[data-theme] .ag-secondary-btn,
+:root[data-theme] .ag-ghost-btn,
+:root[data-theme] .ag-danger-btn,
+:root[data-theme] .ag-system-pill,
+:root[data-theme] .ag-refresh-btn,
+:root[data-theme] .ag-link-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  font-weight: 600;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease, border-color .15s ease, transform .12s ease, opacity .15s ease;
+  white-space: nowrap;
+}
+
+:root[data-theme] .ag-primary-btn {
+  height: 36px;
+  padding: 0 15px;
+  background: var(--btn-primary-bg) !important;
+  color: var(--btn-primary-text) !important;
+  border: 1px solid transparent !important;
+  box-shadow: var(--shadow-xs) !important;
+}
+
+:root[data-theme] .ag-primary-btn:hover:not(:disabled) {
+  background: var(--btn-primary-hover) !important;
+  transform: none !important;
+}
+
+:root[data-theme] .ag-primary-btn:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+:root[data-theme] .ag-secondary-btn,
+:root[data-theme] .ag-system-pill,
+:root[data-theme] .ag-refresh-btn {
+  height: 34px;
+  padding: 0 12px;
+  background: var(--btn-secondary-bg);
+  color: var(--btn-secondary-text);
+  border: 1px solid var(--btn-secondary-border);
+}
+
+:root[data-theme] .ag-refresh-btn {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 11.5px;
+  border-radius: 7px;
+}
+
+:root[data-theme] .ag-secondary-btn:hover:not(:disabled),
+:root[data-theme] .ag-system-pill:hover:not(:disabled),
+:root[data-theme] .ag-refresh-btn:hover:not(:disabled) {
+  background: var(--btn-secondary-hover);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme] .ag-secondary-btn:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+:root[data-theme] .ag-system-pill.active {
+  background: var(--accent-soft);
+  color: var(--accent-soft-ink);
+  border-color: var(--accent-border);
+}
+
+:root[data-theme] .ag-ghost-btn {
+  height: 34px;
+  padding: 0 11px;
+  background: transparent;
+  color: var(--ink-soft);
+  border: 1px solid transparent;
+}
+
+:root[data-theme] .ag-ghost-btn:hover {
+  background: var(--bg-hover);
+  color: var(--ink);
+}
+
+:root[data-theme] .ag-danger-btn {
+  height: 34px;
+  padding: 0 14px;
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+  border: 1px solid var(--danger-border);
+}
+
+:root[data-theme] .ag-danger-btn:hover {
+  background: color-mix(in srgb, var(--danger) 18%, var(--danger-bg));
+  border-color: var(--danger);
+}
+
+:root[data-theme] .ag-link-btn {
+  height: 34px;
+  padding: 0 10px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--ink-muted);
+  font-weight: 500;
+}
+
+:root[data-theme] .ag-link-btn:hover {
+  color: var(--ink);
+  background: var(--bg-hover);
+}
+
+:root[data-theme] .ag-input-field,
+:root[data-theme] .ag-select-field {
+  height: 36px;
+  min-height: 36px !important;
+  padding: 0 11px;
+  border-radius: 9px !important;
+  background: var(--bg-base);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 12.5px;
+  outline: none;
+  transition: border-color .15s ease, box-shadow .15s ease, background .15s ease;
+}
+
+:root[data-theme] .ag-input-field {
+  flex: 1;
+  min-width: 180px;
+}
+
+:root[data-theme] .ag-input-field::placeholder {
+  color: var(--ink-muted);
+}
+
+:root[data-theme] .ag-input-field:focus,
+:root[data-theme] .ag-select-field:focus {
+  background: var(--bg-surface);
+  border-color: var(--border-focus);
+  box-shadow: var(--ui-focus-ring);
+}
+
+:root[data-theme] .ag-select-compact {
+  flex: 0 0 auto;
+  min-width: 150px;
+  cursor: pointer;
+}
+
+/* ── Pills & Status Tags ── */
+:root[data-theme] .ag-status-pill,
+:root[data-theme] .ag-pill-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+  background: var(--bg-sunken);
+  color: var(--ink-soft);
+  border: 1px solid var(--line);
+}
+
+:root[data-theme] .ag-status-pill.granted,
+:root[data-theme] .ag-pill-tag.green {
+  background: var(--success-bg);
+  color: var(--success-ink);
+  border-color: var(--success-border);
+}
+
+:root[data-theme] .ag-status-pill.denied,
+:root[data-theme] .ag-pill-tag.danger {
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+  border-color: var(--danger-border);
+}
+
+:root[data-theme] .ag-status-pill--accent,
+:root[data-theme] .ag-pill-tag.cyan {
+  background: var(--accent-soft);
+  color: var(--accent-soft-ink);
+  border-color: var(--accent-border);
+}
+
+:root[data-theme] .ag-inline-kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
+  color: var(--ink-soft);
+}
+
+/* ── Theme Grid (All 6 Authentic Palettes) ── */
+:root[data-theme] .ag-theme-grid.ag-theme-grid--6 {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 10px !important;
+  margin-bottom: 14px !important;
+}
+
+:root[data-theme] .ag-theme-card {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  width: 100% !important;
+  text-align: left !important;
+  padding: 8px !important;
+  border: 1px solid var(--line) !important;
+  border-radius: 13px !important;
+  background: var(--bg-surface) !important;
+  box-shadow: var(--shadow-xs) !important;
+  transition: transform .15s ease, border-color .15s ease, box-shadow .15s ease !important;
+}
+
+:root[data-theme] .ag-theme-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-strong) !important;
+  box-shadow: var(--shadow-md) !important;
+}
+
+:root[data-theme] .ag-theme-card.active {
+  border-color: var(--accent) !important;
+  background: color-mix(in srgb, var(--accent-soft) 38%, var(--bg-surface)) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent) !important;
+}
+
+:root[data-theme] .theme-swatch-canvas {
+  width: 100% !important;
+  height: 56px !important;
+  border-radius: 8px !important;
+  border: 1px solid var(--sw-line, rgba(128, 128, 128, 0.22)) !important;
+  background: var(--sw-base) !important;
+}
+
+:root[data-theme] .theme-swatch-top {
+  height: 15px !important;
+  padding: 0 7px !important;
+  background: var(--sw-surface) !important;
+  border-bottom: 1px solid var(--sw-line) !important;
+}
+
+:root[data-theme] .theme-swatch-chip {
+  width: 24px !important;
+  height: 4px !important;
+  background: var(--sw-ink-muted) !important;
+  opacity: .35;
+}
+
+:root[data-theme] .theme-swatch-accent {
+  width: 6px !important;
+  height: 6px !important;
+  background: var(--sw-accent) !important;
+  box-shadow: none !important;
+}
+
+:root[data-theme] .theme-swatch-bar {
+  width: 20% !important;
+  background: var(--sw-nav) !important;
+  border-right: 1px solid var(--sw-line) !important;
+}
+
+:root[data-theme] .theme-swatch-content {
+  padding: 7px 8px !important;
+  gap: 5px !important;
+}
+
+:root[data-theme] .theme-swatch-line {
+  height: 4px !important;
+  background: var(--sw-ink-muted) !important;
+  opacity: .24;
+}
+
+:root[data-theme] .theme-swatch-pill {
+  height: 9px !important;
+  width: 42% !important;
+  border-radius: 3px !important;
+  background: var(--sw-accent) !important;
+}
+
+/* Exact theme.css swatch palettes */
+.theme-canvas-light-mono     { --sw-nav: #E6E7EA; --sw-base: #F3F3F6; --sw-surface: #FEFEFF; --sw-line: #DADBDE; --sw-accent: #262628; --sw-ink-muted: #646467; }
+.theme-canvas-light-grey     { --sw-nav: #E0E3E7; --sw-base: #EBEEF2; --sw-surface: #FCFDFF; --sw-line: #D6D9DD; --sw-accent: #4369A2; --sw-ink-muted: #626568; }
+.theme-canvas-light-viridian { --sw-nav: #DFE6E3; --sw-base: #EAF1EE; --sw-surface: #FAFFFC; --sw-line: #D5DCD8; --sw-accent: #2E715B; --sw-ink-muted: #606663; }
+.theme-canvas-dark-matte     { --sw-nav: #060607; --sw-base: #0D0D0E; --sw-surface: #191A1B; --sw-line: #343435; --sw-accent: #E0E1E4; --sw-ink-muted: #929394; }
+.theme-canvas-dark-grey      { --sw-nav: #16181B; --sw-base: #1E2023; --sw-surface: #2C2E31; --sw-line: #484A4E; --sw-accent: #95BDF3; --sw-ink-muted: #999CA0; }
+.theme-canvas-dark-viridian  { --sw-nav: #0A0F0D; --sw-base: #111714; --sw-surface: #1E2421; --sw-line: #39403C; --sw-accent: #74C0A0; --sw-ink-muted: #919995; }
+
+:root[data-theme] .ag-theme-caption {
+  width: 100% !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+  padding: 9px 4px 2px !important;
+}
+
+:root[data-theme] .ag-theme-info {
+  min-width: 0;
+  flex: 1;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  gap: 2px !important;
+}
+
+:root[data-theme] .ag-theme-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px !important;
+  font-weight: 650 !important;
+  color: var(--ink) !important;
+}
+
+:root[data-theme] .ag-theme-mode-pill {
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg-sunken);
+  color: var(--ink-muted);
+  border: 1px solid var(--border-subtle);
+}
+
+:root[data-theme] .ag-theme-tag {
+  font-size: 11px !important;
+  color: var(--ink-muted) !important;
+}
+
+:root[data-theme] .ag-theme-check-badge {
+  flex: 0 0 18px !important;
+  width: 18px !important;
+  height: 18px !important;
+  border-radius: 50% !important;
+  background: var(--bg-sunken) !important;
+  border: 1px solid var(--line) !important;
+  color: transparent !important;
+}
+
+:root[data-theme] .ag-theme-card.active .ag-theme-check-badge {
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
+  color: var(--accent-ink) !important;
+  box-shadow: none !important;
+}
+
+/* ── Live Clock Preview ── */
+:root[data-theme] .ag-clock-preview-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+:root[data-theme] .ag-clock-pill {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+:root[data-theme] .ag-timezone-text {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+/* ── Keyboard Shortcuts ── */
+:root[data-theme] .ag-shortcuts-grid {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 14px !important;
+}
+
+:root[data-theme] .ag-shortcut-card {
+  padding: 15px 16px !important;
+  border: 1px solid var(--line) !important;
+  border-radius: 13px !important;
+  background: var(--bg-surface) !important;
+  box-shadow: var(--shadow-xs) !important;
+}
+
+:root[data-theme] .ag-shortcut-category {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+  margin-bottom: 10px;
+}
+
+:root[data-theme] .ag-shortcut-line {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  min-height: 36px !important;
+  padding: 6px 0 !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--border-subtle) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+
+:root[data-theme] .ag-shortcut-line:last-child {
+  border-bottom: 0 !important;
+  padding-bottom: 0 !important;
+}
+
+:root[data-theme] .ag-shortcut-action {
+  font-size: 12.5px;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+:root[data-theme] .ag-shortcut-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+:root[data-theme] .ag-key-or {
+  font-size: 10.5px;
+  color: var(--ink-muted);
+  margin: 0 1px;
+}
+
+:root[data-theme] .ag-shortcut-keys kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  padding: 2px 7px;
+  border-radius: 6px !important;
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-bottom-color: var(--border-strong);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* ── API Keys Panel ── */
+:root[data-theme] .ag-notice-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 13px 15px;
+  border-radius: 12px;
+  margin-bottom: 16px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+:root[data-theme] .ag-notice-banner--warning {
+  background: var(--warning-bg);
+  color: var(--warning-ink);
+  border: 1px solid var(--warning-border);
+}
+
+:root[data-theme] .ag-notice-banner strong {
+  display: block;
+  font-weight: 650;
+  margin-bottom: 2px;
+}
+
+:root[data-theme] .ag-notice-banner code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+:root[data-theme] .ag-keygen-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+:root[data-theme] .ag-scope-picker {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+:root[data-theme] .ag-scope-picker-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  margin-bottom: 8px;
+}
+
+:root[data-theme] .ag-scope-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+:root[data-theme] .ag-scope-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--bg-base);
+  border: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition: background .14s ease, border-color .14s ease, color .14s ease;
+}
+
+:root[data-theme] .ag-scope-chip:has(input:checked) {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-soft-ink);
+  font-weight: 600;
+}
+
+:root[data-theme] .ag-scope-chip input {
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+:root[data-theme] .ag-key-banner {
+  margin-top: 14px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--warning-bg);
+  border: 1px solid var(--warning-border);
+}
+
+:root[data-theme] .ag-key-banner-warning {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--warning-ink);
+  margin-bottom: 9px;
+}
+
+:root[data-theme] .ag-key-banner-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+:root[data-theme] .ag-key-banner-row code {
+  flex: 1;
+  min-width: 220px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-surface);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  word-break: break-all;
+  user-select: all;
+}
+
+:root[data-theme] .ag-key-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+:root[data-theme] .ag-inline-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+:root[data-theme] .ag-inline-check input {
+  accent-color: var(--accent);
+}
+
+:root[data-theme] .ag-keys-list-container {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+:root[data-theme] .ag-key-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--bg-base);
+  border: 1px solid var(--border-subtle);
+}
+
+:root[data-theme] .ag-key-row.is-revoked {
+  opacity: .68;
+}
+
+:root[data-theme] .ag-key-main {
+  min-width: 0;
+  flex: 1;
+}
+
+:root[data-theme] .ag-key-title-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 5px;
+}
+
+:root[data-theme] .ag-key-name {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+:root[data-theme] .ag-key-prefix {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--bg-surface);
+  border: 1px solid var(--line);
+  color: var(--ink-soft);
+}
+
+:root[data-theme] .ag-key-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+:root[data-theme] .ag-key-scopes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 7px;
+}
+
+:root[data-theme] .ag-key-scope-tag {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--ink-soft);
+}
+
+:root[data-theme] .ag-empty-state {
+  padding: 24px 16px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--ink-muted);
+}
+
+/* ── Account & Security Panel ── */
+:root[data-theme] .ag-profile-card {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+}
+
+:root[data-theme] .ag-profile-avatar-wrap {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  flex-shrink: 0;
+}
+
+:root[data-theme] .ag-profile-avatar {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1.5px solid var(--line);
+  background: var(--bg-sunken);
+  display: block;
+}
+
+:root[data-theme] .ag-profile-initials {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-soft-ink);
+  border: 1.5px solid var(--accent-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+:root[data-theme] .ag-profile-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+:root[data-theme] .ag-profile-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+:root[data-theme] .ag-profile-name {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: -.015em;
+}
+
+:root[data-theme] .ag-profile-sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+:root[data-theme] .ag-dot-sep {
+  opacity: .55;
+}
+
+:root[data-theme] .ag-presence-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+:root[data-theme] .ag-presence-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg-base);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  transition: background .14s ease, border-color .14s ease, box-shadow .14s ease;
+}
+
+:root[data-theme] .ag-presence-pill:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+:root[data-theme] .ag-presence-pill.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+:root[data-theme] .ag-pres-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+:root[data-theme] .ag-pres-dot.online { background: var(--success); }
+:root[data-theme] .ag-pres-dot.away { background: var(--warning); }
+:root[data-theme] .ag-pres-dot.offline { background: var(--ink-muted); }
+
+:root[data-theme] .ag-pres-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+:root[data-theme] .ag-pres-copy strong {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+:root[data-theme] .ag-pres-copy small {
+  font-size: 11px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root[data-theme] .ag-2fa-drawer {
+  padding: 16px 18px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-base);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+:root[data-theme] .ag-2fa-step-grid {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+:root[data-theme] .ag-2fa-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1;
+  min-width: 190px;
+}
+
+:root[data-theme] .ag-2fa-field label,
+:root[data-theme] .ag-2fa-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+:root[data-theme] .ag-2fa-actions-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+:root[data-theme] .ag-2fa-verify-box {
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+:root[data-theme] .ag-2fa-secret-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+:root[data-theme] .ag-2fa-secret-code {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: var(--bg-sunken);
+  border: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+  letter-spacing: .08em;
+  user-select: all;
+}
+
+:root[data-theme] .ag-2fa-secret-btns,
+:root[data-theme] .ag-2fa-confirm-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+:root[data-theme] .ag-2fa-feedback {
+  font-size: 12px;
+  font-weight: 500;
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: var(--info-bg);
+  color: var(--info-ink);
+  border: 1px solid var(--info-border);
+}
+
+:root[data-theme] .ag-2fa-feedback.is-error {
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+  border-color: var(--danger-border);
+}
+
+:root[data-theme] .ag-2fa-feedback.is-success {
+  background: var(--success-bg);
+  color: var(--success-ink);
+  border-color: var(--success-border);
+}
+
+:root[data-theme] .ag-danger-group {
+  border-color: var(--danger-border) !important;
+}
+
+:root[data-theme] .ag-danger-title {
+  color: var(--danger-ink) !important;
+}
+
+/* ── Footer ── */
+:root[data-theme] .ag-modal-footer {
+  min-height: 54px !important;
+  height: auto !important;
+  padding: 10px 22px !important;
+  background: var(--bg-panel) !important;
+  border-top: 1px solid var(--line) !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 14px !important;
+}
+
+:root[data-theme] .ag-footer-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+:root[data-theme] .ag-live-pulse-dot {
+  background: var(--success) !important;
+  box-shadow: none !important;
+  animation: none !important;
+}
+
+:root[data-theme] .ag-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+:root[data-theme] .ag-search-empty-state { min-height: 260px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--ink-muted); text-align: center; }
+:root[data-theme] .ag-search-empty-state strong { color: var(--ink); font-size: 15px; }
+:root[data-theme] .ag-search-empty-state > span:last-child { font-size: 12px; }
+:root[data-theme] .ag-search-empty-icon { display: grid; place-items: center; width: 44px; height: 44px; margin-bottom: 5px; border-radius: 14px; background: var(--bg-hover); color: var(--accent); }
+
+/* ── Compact Density Mode ── */
+:root[data-theme].density-compact .conv-item {
+  min-height: 78px !important;
+  padding: 7px 10px !important;
+  margin-bottom: 4px !important;
+}
+
+:root[data-theme].density-compact .msg-content {
+  margin-bottom: 6px !important;
+}
+
+:root[data-theme].density-compact .msg {
+  padding: 7px 11px !important;
+  font-size: 13px !important;
+}
+
+@media (max-width: 920px) {
+  :root[data-theme] .ag-theme-grid.ag-theme-grid--6 {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 850px) {
+  :root[data-theme] .settings-modal-backdrop { padding: 16px !important; }
+  :root[data-theme] .settings-modal-card.ag-studio-modal { width: calc(100vw - 32px) !important; height: calc(100vh - 32px) !important; }
+  :root[data-theme] .ag-modal-header { flex-wrap: wrap; padding: 14px 18px !important; }
+  :root[data-theme] .ag-header-right { width: 100%; }
+  :root[data-theme] .ag-search-container { width: 100% !important; max-width: none !important; flex: 1; }
+  :root[data-theme] .ag-search-container:focus-within { width: 100% !important; max-width: none !important; }
+  :root[data-theme] .ag-modal-body { grid-template-columns: 196px minmax(0, 1fr) !important; }
+  :root[data-theme] .ag-content-area { padding: 22px 20px 32px !important; }
+  :root[data-theme] .ag-presence-row { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 620px) {
+  :root[data-theme] .settings-modal-backdrop { padding: 0 !important; }
+  :root[data-theme] .settings-modal-card.ag-studio-modal { width: 100vw !important; height: 100dvh !important; max-height: none !important; min-height: 0 !important; border-radius: 0 !important; }
+  :root[data-theme] .ag-modal-header { padding: 12px 14px !important; }
+  :root[data-theme] .ag-header-icon { display: none !important; }
+  :root[data-theme] .ag-modal-title { font-size: 16px !important; }
+  :root[data-theme] .ag-modal-subtitle { font-size: 11px; }
+  :root[data-theme] .ag-modal-body { display: flex !important; flex-direction: column !important; }
+  :root[data-theme] .ag-sidebar-nav { flex: 0 0 auto; flex-direction: row !important; width: 100% !important; min-height: 54px; max-height: 54px; overflow-x: auto !important; overflow-y: hidden !important; padding: 7px 10px !important; border-right: 0 !important; border-bottom: 1px solid var(--line) !important; }
+  :root[data-theme] .ag-nav-group-label,
+  :root[data-theme] .ag-sidebar-spacer,
+  :root[data-theme] .ag-nav-utility { display: none !important; }
+  :root[data-theme] .ag-nav-item { width: auto !important; min-width: max-content; min-height: 36px !important; padding: 6px 10px !important; }
+  :root[data-theme] .ag-nav-item.active::after { display: none; }
+  :root[data-theme] .ag-content-area { padding: 18px 14px 28px !important; }
+  :root[data-theme] .ag-theme-grid.ag-theme-grid--6,
+  :root[data-theme] .ag-shortcuts-grid { grid-template-columns: 1fr !important; }
+  :root[data-theme] .ag-setting-row { align-items: flex-start !important; flex-direction: column !important; gap: 12px !important; }
+  :root[data-theme] .ag-setting-control { width: 100%; justify-content: flex-start !important; }
+  :root[data-theme] .ag-modal-footer { padding: 10px 14px !important; flex-wrap: wrap; }
+  :root[data-theme] .ag-footer-status { display: none; }
+  :root[data-theme] .ag-footer-actions { width: 100%; justify-content: space-between; }
+}
+/* Agent workspace refresh: clearer hierarchy, richer surfaces, calmer motion. */
+:root[data-theme] #view-dashboard,
+:root[data-theme] #view-analytics {
+  background:
+    radial-gradient(ellipse at 88% 0%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 34rem),
+    var(--bg-base);
+}
+:root[data-theme] #view-dashboard.view-panel,
+:root[data-theme] #view-analytics.view-panel { background: radial-gradient(ellipse at 88% 0%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 34rem), var(--bg-base) !important; }
+:root[data-theme] #view-dashboard .view-content,
+:root[data-theme] #view-analytics .view-content { background: transparent !important; }
+
+:root[data-theme] #view-dashboard .view-content,
+:root[data-theme] #view-analytics .view-content {
+  max-width: 1680px;
+  margin-inline: auto;
+  padding: clamp(20px, 3vw, 38px);
+}
+
+:root[data-theme] #view-dashboard .view-header-enterprise,
+:root[data-theme] #view-analytics .view-header-enterprise {
+  align-items: flex-end;
+  gap: 24px;
+  padding: 0 0 22px;
+  margin-bottom: 22px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+}
+
+:root[data-theme] #view-dashboard .view-title,
+:root[data-theme] #view-analytics .view-title {
+  font-size: clamp(27px, 3vw, 36px);
+  letter-spacing: -0.045em;
+  line-height: 1.08;
+}
+
+:root[data-theme] #view-dashboard .view-subtitle,
+:root[data-theme] #view-analytics .view-subtitle {
+  max-width: 680px;
+  margin-top: 9px;
+  line-height: 1.6;
+}
+
+:root[data-theme] #view-dashboard .telemetry-strip-enterprise {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0;
+  padding: 7px 12px;
+  border: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--bg-surface) 78%, transparent);
+  box-shadow: 0 8px 28px rgba(20, 24, 40, .045);
+  backdrop-filter: blur(14px);
+}
+
+:root[data-theme] #view-dashboard .telemetry-item {
+  min-width: 0;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+:root[data-theme] #view-dashboard .telemetry-label { line-height: 1.3; }
+:root[data-theme] #view-dashboard .telemetry-val { font-variant-numeric: tabular-nums; }
+
+:root[data-theme] .dashboard-grid-6 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 18px;
+}
+
+:root[data-theme] .metric-card-enterprise,
+:root[data-theme] #view-dashboard .command-panel,
+:root[data-theme] #view-analytics .chart-card,
+:root[data-theme] #view-analytics .stat-card,
+:root[data-theme] #view-analytics .section-block {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--line) 78%, transparent) !important;
+  border-radius: 17px !important;
+  background: color-mix(in srgb, var(--bg-surface) 94%, var(--accent) 6%) !important;
+  box-shadow: 0 8px 26px rgba(20, 24, 40, .045), 0 1px 2px rgba(20, 24, 40, .04) !important;
+  transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease;
+}
+
+:root[data-theme] .metric-card-enterprise::before {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 2px;
+  content: "";
+  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--ai) 75%, var(--accent)), transparent 90%);
+  opacity: .55;
+}
+
+:root[data-theme] .metric-card-enterprise:hover,
+:root[data-theme] #view-dashboard .command-panel:hover,
+:root[data-theme] #view-analytics .chart-card:hover,
+:root[data-theme] #view-analytics .stat-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--accent) 26%, var(--line)) !important;
+  box-shadow: 0 14px 34px rgba(20, 24, 40, .09), 0 2px 5px rgba(20, 24, 40, .04) !important;
+}
+
+:root[data-theme] .metric-num-enterprise,
+:root[data-theme] .telemetry-val,
+:root[data-theme] .stat-value {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.04em;
+}
+
+:root[data-theme] #view-dashboard .dashboard-visual-hero-grid,
+:root[data-theme] #view-dashboard .dashboard-command-grid { gap: 16px; }
+
+:root[data-theme] #view-dashboard .panel-header-enterprise { margin-bottom: 14px; }
+:root[data-theme] #view-dashboard .panel-title-enterprise { letter-spacing: -.02em; }
+
+:root[data-theme] #view-analytics .segmented-control {
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--bg-sunken) 58%, var(--bg-surface));
+}
+
+:root[data-theme] #view-analytics .segment-btn {
+  min-height: 34px;
+  border-radius: 9px;
+  font-weight: 600;
+  transition: background .18s ease, color .18s ease, box-shadow .18s ease;
+}
+
+:root[data-theme] #view-analytics .segment-btn.active {
+  background: var(--bg-surface);
+  box-shadow: 0 2px 8px rgba(20, 24, 40, .12);
+}
+
+:root[data-theme] #view-analytics .metric-badge-enterprise[style*="display: none"] { display: none !important; }
+:root[data-theme] #view-analytics .section-block { padding: 22px; }
+:root[data-theme] #view-analytics .section-block { overflow: visible; }
+:root[data-theme] #view-analytics .section-title { letter-spacing: -.025em; }
+:root[data-theme] #view-analytics .data-table thead th { position: sticky; top: 0; z-index: 1; }
+:root[data-theme] #view-analytics .table-container { border-radius: 14px; }
+
+:root[data-theme] #global-filter-dropdown {
+  width: 320px !important;
+  border-radius: 16px !important;
+  border-color: color-mix(in srgb, var(--line) 78%, transparent) !important;
+  box-shadow: 0 20px 55px rgba(10, 14, 28, .2) !important;
+}
+
+:root[data-theme] #global-filter-dropdown input,
+:root[data-theme] #global-filter-dropdown select {
+  min-height: 40px;
+  border-radius: 10px !important;
+  background-color: var(--bg-surface) !important;
+}
+
+:root[data-theme] #global-filter-dropdown button { min-height: 38px; }
+:root[data-theme] #filter-active-badge { box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 18%, transparent); }
+
+@media (max-width: 1050px) {
+  :root[data-theme] #view-dashboard .telemetry-strip-enterprise { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  :root[data-theme] #view-dashboard .telemetry-divider { display: none; }
+  :root[data-theme] #view-dashboard .dashboard-visual-hero-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 700px) {
+  :root[data-theme] #view-dashboard .view-content,
+  :root[data-theme] #view-analytics .view-content { padding: 18px 14px 28px; }
+  :root[data-theme] #view-dashboard .view-header-enterprise,
+  :root[data-theme] #view-analytics .view-header-enterprise { align-items: stretch; flex-direction: column; }
+  :root[data-theme] #view-dashboard .header-actions,
+  :root[data-theme] #view-analytics .header-actions { flex-wrap: wrap; }
+  :root[data-theme] .dashboard-grid-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  :root[data-theme] #view-dashboard .telemetry-strip-enterprise { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  :root[data-theme] #view-dashboard .telemetry-item { justify-content: flex-start; padding-inline: 8px; }
+  :root[data-theme] #view-analytics .segmented-control { width: 100%; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  :root[data-theme] #view-analytics .segment-btn { padding-inline: 4px; font-size: 11px; }
+  :root[data-theme] #global-filter-dropdown { position: fixed !important; inset: auto 12px 12px !important; width: auto !important; margin: 0 !important; }
+  :root[data-theme] #view-analytics .section-block { padding: 16px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme] .metric-card-enterprise,
+  :root[data-theme] #view-dashboard .command-panel,
+  :root[data-theme] #view-analytics .chart-card,
+  :root[data-theme] #view-analytics .stat-card { transition: none; }
+}
+
+/* ==========================================================================
+   RESPONSIVE WORKSPACE & VIEWPORT ADAPTATION
+   Prevents horizontal/vertical clipping, crushed chat panes, or lost mobile
+   state across shrunk desktop, split-screen, short height, and mobile views.
+   ========================================================================== */
+
+/* ── 1. Universal Flex & Overflow Shrink Safety ── */
+html:root[data-theme] #dashboard,
+html:root[data-theme] #view-conversations,
+html:root[data-theme] #conversation-view,
+html:root[data-theme] #active-conversation,
+html:root[data-theme] #active-conversation > div,
+html:root[data-theme] #active-conversation > div > div:first-child,
+html:root[data-theme] #agent-messages {
+  min-width: 0 !important;
+  min-height: 0 !important;
+}
+
+html:root[data-theme] #active-conversation > div {
+  position: relative !important;
+  flex: 1 1 0% !important;
+  overflow: hidden !important;
+}
+
+html:root[data-theme] #active-conversation > div > div:first-child {
+  flex: 1 1 0% !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+}
+
+html:root[data-theme] #agent-messages {
+  flex: 1 1 0% !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+}
+
+html:root[data-theme] #conversation-header {
+  min-width: 0 !important;
+  overflow: visible !important;
+}
+
+html:root[data-theme] .conv-header-info {
+  min-width: 0 !important;
+  flex: 1 1 0% !important;
+}
+
+html:root[data-theme] .conv-header-title-row {
+  min-width: 0 !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 5px 6px !important;
+}
+
+html:root[data-theme] #conversation-email {
+  min-width: 0 !important;
+  max-width: 100% !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+html:root[data-theme] .conv-header-actions {
+  flex-shrink: 0 !important;
+  gap: 6px !important;
+}
+
+html:root[data-theme] #ticket-properties-bar {
+  max-width: 100% !important;
+  min-width: 0 !important;
+}
+
+html:root[data-theme] .tp-item--tags {
+  max-width: 100% !important;
+  min-width: 0 !important;
+}
+
+html:root[data-theme] .tag-chips {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+html:root[data-theme] .msg,
+html:root[data-theme] .msg p,
+html:root[data-theme] .msg a {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+html:root[data-theme] .msg img,
+html:root[data-theme] .chat-lightbox-image,
+html:root[data-theme] .msg video,
+html:root[data-theme] .voice-player {
+  max-width: 100% !important;
+  height: auto !important;
+}
+
+html:root[data-theme] #chat-footer-wrapper,
+html:root[data-theme] .surface-composer,
+html:root[data-theme] #agent-input-row,
+html:root[data-theme] #chat-input-wrapper {
+  min-width: 0 !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+html:root[data-theme] .chat-input-actions-left,
+html:root[data-theme] .chat-input-actions-right {
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+html:root[data-theme] .ag-profile-trigger {
+  position: relative;
+}
+
+html:root[data-theme] .ag-nav-avatar-fallback {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: var(--accent-soft);
+  color: var(--accent-soft-ink);
+  border: 1px solid var(--accent-border);
+  pointer-events: none;
+}
+
+html:root[data-theme] .ag-nav-avatar {
+  position: relative;
+  z-index: 1;
+}
+
+html:root[data-theme] .tp-dropdown,
+html:root[data-theme] .chat-tag-popover,
+html:root[data-theme] #global-filter-dropdown,
+html:root[data-theme] #profile-dropdown.ag-profile-popover,
+html:root[data-theme] .send-type-menu,
+html:root[data-theme] .slash-popup {
+  max-width: calc(100vw - 24px) !important;
+  max-height: min(360px, calc(100dvh - 84px)) !important;
+  overflow-y: auto !important;
+}
+
+/* Desktop nav scroll safety on short heights */
+@media (min-width: 769px) {
+  html:root[data-theme] #global-nav {
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    scrollbar-width: none !important;
+  }
+  html:root[data-theme] #global-nav::-webkit-scrollbar {
+    display: none !important;
+  }
+}
+
+/* ── 2. Compact / Split-Screen Desktop (769px – 1220px) ── */
+@media (min-width: 769px) and (max-width: 1220px) {
+  html:root[data-theme] #sidebar {
+    width: clamp(230px, 27vw, 310px) !important;
+    min-width: 215px !important;
+  }
+
+  /* Prevent 320px inline CRM sidebar from crushing the active chat column */
+  html:root[data-theme] .customer-sidebar {
+    position: absolute !important;
+    top: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    left: auto !important;
+    height: 100% !important;
+    width: min(336px, calc(100% - 12px)) !important;
+    max-width: calc(100vw - 24px) !important;
+    margin: 0 !important;
+    z-index: 60 !important;
+    box-shadow: var(--shadow-2xl) !important;
+  }
+
+  html:root[data-theme] .customer-sidebar.hidden {
+    transform: translateX(calc(100% + 24px)) !important;
+    margin-right: 0 !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+}
+
+@media (min-width: 769px) and (max-width: 960px) {
+  html:root[data-theme] #sidebar {
+    width: clamp(198px, 27vw, 245px) !important;
+    min-width: 192px !important;
+  }
+
+  html:root[data-theme] #sidebar-header {
+    padding: 9px 10px !important;
+    min-height: 46px !important;
+  }
+
+  html:root[data-theme] #sidebar-header .brand-name,
+  html:root[data-theme] #sidebar-header .logo-text {
+    font-size: 20px !important;
+  }
+
+  html:root[data-theme] #section-tabs {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    padding: 4px !important;
+    gap: 3px !important;
+    overflow: hidden !important;
+  }
+
+  html:root[data-theme] #section-tabs .tab {
+    width: 100% !important;
+    padding: 5px 6px !important;
+    font-size: 10.5px !important;
+    gap: 4px !important;
+    justify-content: space-between !important;
+    white-space: nowrap !important;
+  }
+
+  html:root[data-theme] .conv-item {
+    padding: 8px 10px !important;
+    min-height: 78px !important;
+  }
+
+  html:root[data-theme] #conversation-header {
+    padding: 10px 14px !important;
+    gap: 10px !important;
+  }
+
+  html:root[data-theme] #resolve-btn {
+    padding: 6px 11px !important;
+    font-size: 11.5px !important;
+  }
+
+  html:root[data-theme] #agent-messages {
+    padding: 14px 12px !important;
+  }
+
+  html:root[data-theme] #chat-footer-wrapper {
+    padding: 8px 14px 12px !important;
+  }
+
+  html:root[data-theme] .msg {
+    max-width: 88% !important;
+  }
+}
+
+/* ── 3. Narrow / Shrunk Window (<= 768px) — Token-Pure Responsive View ── */
+@media (max-width: 768px) {
+  html:root[data-theme],
+  html:root[data-theme] body {
+    overflow-x: hidden !important;
+    width: 100vw !important;
+    max-width: 100vw !important;
+    height: 100dvh !important;
+  }
+
+  html:root[data-theme] #dashboard {
+    width: 100vw !important;
+    max-width: 100vw !important;
+    height: 100dvh !important;
+    overflow: hidden !important;
+    border-top: none !important;
+  }
+
+  /* Bottom Navigation Bar (high specificity beats desktop :root[data-theme] #global-nav) */
+  html:root[data-theme] #global-nav {
+    position: fixed !important;
+    top: auto !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    height: 56px !important;
+    min-height: 56px !important;
+    max-height: 56px !important;
+    margin: 0 !important;
+    padding: 0 4px !important;
+    border: none !important;
+    border-radius: 0 !important;
+    border-top: 1px solid var(--border) !important;
+    background: var(--bg-nav) !important;
+    background-color: var(--bg-nav) !important;
+    color: var(--ink-soft) !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 2px !important;
+    box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.06) !important;
+    z-index: 80 !important;
+    transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1) !important;
+  }
+
+  html:root[data-theme] body.mobile-in-chat #global-nav {
+    transform: translateY(100%) !important;
+    pointer-events: none !important;
+  }
+
+  html:root[data-theme] #global-nav .global-nav-logo,
+  html:root[data-theme] #global-nav #mobile-sidebar-toggle,
+  html:root[data-theme] #global-nav .nav-tooltip {
+    display: none !important;
+  }
+
+  html:root[data-theme] #global-nav .global-nav-top {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: space-around !important;
+    flex: 5 1 0 !important;
+    min-width: 0 !important;
+    width: auto !important;
+    height: 100% !important;
+    gap: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  html:root[data-theme] #global-nav .global-nav-top > div:not(.global-nav-logo) {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    flex: 1 1 0 !important;
+    width: auto !important;
+    min-width: 0 !important;
+    height: 100% !important;
+  }
+
+  html:root[data-theme] #global-nav .global-nav-bottom {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    flex: 0 0 auto !important;
+    width: auto !important;
+    min-width: 0 !important;
+    height: 100% !important;
+    gap: 2px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  html:root[data-theme] #global-nav .ag-profile-anchor {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: auto !important;
+    min-width: 40px !important;
+    height: 100% !important;
+  }
+
+  html:root[data-theme] #global-nav #admin-dashboard-btn.hidden {
+    display: none !important;
+  }
+
+  html:root[data-theme] #global-nav .global-nav-btn,
+  html:root[data-theme] #global-nav #theme-menu-btn,
+  html:root[data-theme] #global-nav #global-filter-btn,
+  html:root[data-theme] #global-nav #admin-dashboard-btn:not(.hidden) {
+    flex: 1 1 0 !important;
+    width: auto !important;
+    min-width: 34px !important;
+    max-width: none !important;
+    height: 44px !important;
+    margin: 0 1px !important;
+    padding: 3px 2px !important;
+    border-radius: 8px !important;
+    border: none !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 2px !important;
+    background: transparent !important;
+    color: var(--ink-soft) !important;
+    box-shadow: none !important;
+  }
+
+  html:root[data-theme] #global-nav .global-nav-btn svg,
+  html:root[data-theme] #global-nav #theme-menu-btn svg {
+    width: 18px !important;
+    height: 18px !important;
+    margin: 0 !important;
+  }
+
+  html:root[data-theme] #global-nav .global-nav-btn.active {
+    background: var(--accent-soft) !important;
+    color: var(--accent-soft-ink) !important;
+  }
+
+  html:root[data-theme] #global-nav .nav-label {
+    display: block !important;
+    font-size: 9.5px !important;
+    font-weight: 600 !important;
+    line-height: 1 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+    color: inherit !important;
+  }
+
+  html:root[data-theme] #global-nav #agent-profile-btn,
+  html:root[data-theme] #global-nav .ag-profile-trigger {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 34px !important;
+    height: 34px !important;
+    min-width: 34px !important;
+    flex: 0 0 34px !important;
+    padding: 0 !important;
+  }
+
+  /* Fixed Popovers Above Bottom Nav */
+  html:root[data-theme] #global-filter-dropdown {
+    position: fixed !important;
+    left: 12px !important;
+    right: 12px !important;
+    top: auto !important;
+    bottom: 64px !important;
+    width: auto !important;
+    max-width: none !important;
+    margin: 0 !important;
+  }
+
+  html:root[data-theme] #profile-dropdown.ag-profile-popover {
+    position: fixed !important;
+    right: 12px !important;
+    left: auto !important;
+    top: auto !important;
+    bottom: 64px !important;
+    margin: 0 !important;
+    display: block !important;
+  }
+  html:root[data-theme] #profile-dropdown.ag-profile-popover.hidden {
+    display: none !important;
+  }
+
+  /* Leave clearance for bottom nav on scrollable non-inbox views */
+  html:root[data-theme] .view-panel:not(#view-conversations) {
+    padding-bottom: 64px !important;
+  }
+
+  /* Mobile List View */
+  html:root[data-theme] #view-conversations:not(.hidden) {
+    width: 100% !important;
+    max-width: 100% !important;
+    height: 100dvh !important;
+    padding: 0 !important;
+  }
+
+  html:root[data-theme] #sidebar,
+  html:root[data-theme] #sidebar.sidebar-open,
+  html:root[data-theme] #sidebar.sidebar-hidden {
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    min-width: 100% !important;
+    max-width: 100% !important;
+    height: 100% !important;
+    padding: 0 0 56px 0 !important;
+    margin: 0 !important;
+    background: var(--bg-base) !important;
+    background-color: var(--bg-base) !important;
+    border: none !important;
+    border-radius: 0 !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+  }
+
+  html:root[data-theme] body.mobile-in-chat #sidebar {
+    transform: translate3d(-18%, 0, 0) !important;
+    opacity: 0.72 !important;
+    pointer-events: none !important;
+  }
+
+  html:root[data-theme] #sidebar-header {
+    height: 52px !important;
+    min-height: 52px !important;
+    max-height: 52px !important;
+    padding: 0 12px !important;
+    background: var(--bg-nav) !important;
+    background-color: var(--bg-nav) !important;
+    color: var(--ink) !important;
+    border: none !important;
+    border-bottom: 1px solid var(--border) !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+
+  html:root[data-theme] #sidebar-header .brand-name,
+  html:root[data-theme] #sidebar-header .logo-text {
+    color: var(--ink) !important;
+    font-size: 21px !important;
+  }
+
+  html:root[data-theme] #sidebar-header .mobile-top-actions {
+    gap: 6px !important;
+  }
+
+  html:root[data-theme] #sidebar-header .mobile-icon-btn {
+    color: var(--ink-soft) !important;
+    width: 34px !important;
+    height: 34px !important;
+  }
+  html:root[data-theme] #sidebar-header .mobile-icon-btn:hover,
+  html:root[data-theme] #sidebar-header .mobile-icon-btn:active {
+    background: var(--bg-hover) !important;
+    color: var(--ink) !important;
+  }
+  html:root[data-theme] #sidebar-header .mobile-icon-btn svg {
+    color: currentColor !important;
+    stroke: currentColor !important;
+    width: 18px !important;
+    height: 18px !important;
+  }
+  html:root[data-theme] #sidebar-header #mobile-top-menu-btn svg circle {
+    fill: currentColor !important;
+    stroke: none !important;
+  }
+
+  html:root[data-theme] #section-tabs {
+    height: 42px !important;
+    min-height: 42px !important;
+    max-height: 42px !important;
+    padding: 5px 10px !important;
+    background: var(--bg-sunken) !important;
+    background-color: var(--bg-sunken) !important;
+    border: none !important;
+    border-bottom: 1px solid var(--border-subtle) !important;
+    border-radius: 0 !important;
+    gap: 6px !important;
+  }
+
+  html:root[data-theme] #section-tabs .tab {
+    height: 30px !important;
+    padding: 0 9px !important;
+    border-radius: 8px !important;
+    background: transparent !important;
+    color: var(--ink-soft) !important;
+    border: 1px solid transparent !important;
+    font-size: 11.5px !important;
+  }
+
+  html:root[data-theme] #section-tabs .tab.tab--active,
+  html:root[data-theme] #section-tabs .tab.active {
+    background: var(--bg-surface) !important;
+    color: var(--ink) !important;
+    border: 1px solid var(--border) !important;
+    box-shadow: var(--shadow-xs) !important;
+  }
+
+  html:root[data-theme] #section-tabs .tab .tab-badge {
+    background: var(--bg-active) !important;
+    color: var(--ink-soft) !important;
+    min-width: 17px !important;
+    height: 17px !important;
+    font-size: 10.5px !important;
+  }
+  html:root[data-theme] #section-tabs .tab.tab--active .tab-badge {
+    background: var(--accent-soft) !important;
+    color: var(--accent-soft-ink) !important;
+  }
+  html:root[data-theme] #section-tabs .tab .tab-badge--alert {
+    background: var(--danger-bg) !important;
+    color: var(--danger-ink) !important;
+  }
+
+  html:root[data-theme] #conversation-list {
+    padding: 8px 10px !important;
+    gap: 5px !important;
+    background: var(--bg-base) !important;
+  }
+
+  html:root[data-theme] .conv-item {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    padding: 10px 12px !important;
+    min-height: 70px !important;
+    margin: 0 !important;
+    background: var(--bg-surface) !important;
+    background-color: var(--bg-surface) !important;
+    border: 1px solid var(--border-subtle) !important;
+    border-radius: 10px !important;
+    box-shadow: none !important;
+  }
+  html:root[data-theme] .conv-item.conv-item--selected {
+    background: var(--accent-soft) !important;
+    border-color: var(--accent-border) !important;
+  }
+
+  html:root[data-theme] .conv-item-avatar-wrap {
+    flex: 0 0 40px !important;
+    width: 40px !important;
+    height: 40px !important;
+    min-width: 40px !important;
+    min-height: 40px !important;
+    margin-right: 11px !important;
+    background: var(--accent-soft) !important;
+    color: var(--accent-soft-ink) !important;
+    border: 1px solid var(--accent-border) !important;
+    font-size: 13px !important;
+    font-weight: 700 !important;
+  }
+
+  html:root[data-theme] .conv-item-body {
+    border-bottom: none !important;
+    padding-bottom: 0 !important;
+    min-width: 0 !important;
+  }
+
+  html:root[data-theme] .conv-item-header {
+    gap: 6px !important;
+    min-width: 0 !important;
+  }
+
+  html:root[data-theme] .conv-item-header > div:first-child {
+    display: flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    flex: 1 1 0% !important;
+    min-width: 0 !important;
+    overflow: hidden !important;
+  }
+
+  html:root[data-theme] .conv-item-name,
+  html:root[data-theme] .conv-item-name-text,
+  html:root[data-theme] .conv-item-email,
+  html:root[data-theme] .conv-name {
+    font-size: 14px !important;
+    color: var(--ink) !important;
+    flex: 0 1 auto !important;
+    min-width: 0 !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+  }
+
+  html:root[data-theme] .conv-item-header .wait-badge {
+    flex-shrink: 0 !important;
+  }
+
+  html:root[data-theme] .conv-item-time,
+  html:root[data-theme] .conv-item-snippet {
+    color: var(--ink-muted) !important;
+    font-size: 12px !important;
+  }
+
+  html:root[data-theme] .whatsapp-unread-badge,
+  html:root[data-theme] .conv-unread-badge {
+    background: var(--accent) !important;
+    color: var(--accent-ink) !important;
+  }
+
+  html:root[data-theme] #whatsapp-fab-btn {
+    bottom: 68px !important;
+    right: 14px !important;
+    width: 46px !important;
+    height: 46px !important;
+    border-radius: 14px !important;
+    background: var(--accent) !important;
+    background-color: var(--accent) !important;
+    color: var(--accent-ink) !important;
+    box-shadow: var(--shadow-lg) !important;
+  }
+  html:root[data-theme] #whatsapp-fab-btn svg {
+    width: 20px !important;
+    height: 20px !important;
+    fill: currentColor !important;
+  }
+
+  /* Active Chat Window Slide-In (Token-Pure) */
+  html:root[data-theme] #conversation-view {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    min-width: 100% !important;
+    max-width: 100% !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    background: var(--bg-base) !important;
+    background-color: var(--bg-base) !important;
+    background-image: none !important;
+    z-index: 95 !important;
+    overflow: hidden !important;
+  }
+
+  html:root[data-theme] #active-conversation:not(.hidden) {
+    display: flex !important;
+    flex-direction: column !important;
+    height: 100% !important;
+    min-height: 0 !important;
+    gap: 0 !important;
+  }
+  html:root[data-theme] #active-conversation.hidden {
+    display: none !important;
+  }
+
+  html:root[data-theme] #active-conversation > div,
+  html:root[data-theme] #active-conversation > div > div:first-child {
+    border: none !important;
+    border-radius: 0 !important;
+    background: var(--bg-base) !important;
+    box-shadow: none !important;
+    gap: 0 !important;
+    min-height: 0 !important;
+    min-width: 0 !important;
+  }
+
+  html:root[data-theme] #conversation-header {
+    height: auto !important;
+    min-height: 54px !important;
+    max-height: none !important;
+    padding: 8px 10px !important;
+    background: var(--bg-surface) !important;
+    background-color: var(--bg-surface) !important;
+    color: var(--ink) !important;
+    border: none !important;
+    border-bottom: 1px solid var(--border) !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 6px 8px !important;
+    overflow: visible !important;
+  }
+
+  /* Defeat legacy WhatsApp white 22px SVG override in mobile header */
+  html:root[data-theme] #conversation-header button svg,
+  html:root[data-theme] #conversation-header svg {
+    stroke: currentColor !important;
+    color: inherit !important;
+    width: 12px !important;
+    height: 12px !important;
+  }
+
+  html:root[data-theme] #mobile-back-to-list-btn {
+    order: 1 !important;
+    color: var(--ink) !important;
+    width: 30px !important;
+    height: 32px !important;
+    flex-shrink: 0 !important;
+    margin-top: 0 !important;
+  }
+  html:root[data-theme] #mobile-back-to-list-btn svg {
+    stroke: var(--ink) !important;
+    color: var(--ink) !important;
+    width: 19px !important;
+    height: 19px !important;
+  }
+
+  html:root[data-theme] #conv-header-avatar {
+    order: 2 !important;
+    width: 32px !important;
+    height: 32px !important;
+    min-width: 32px !important;
+    background: var(--accent-soft) !important;
+    color: var(--accent-soft-ink) !important;
+    border: 1px solid var(--accent-border) !important;
+    font-size: 12px !important;
+    margin-top: 0 !important;
+  }
+
+  /* Promote title row beside actions on row 1, and drop triage bar to full width below */
+  html:root[data-theme] .conv-header-info {
+    display: contents !important;
+  }
+
+  html:root[data-theme] .conv-header-title-row {
+    order: 3 !important;
+    flex: 1 1 0% !important;
+    min-width: 0 !important;
+    height: auto !important;
+    min-height: 24px !important;
+    max-height: none !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    overflow: visible !important;
+    gap: 3px 6px !important;
+  }
+
+  html:root[data-theme] #conversation-email {
+    color: var(--ink) !important;
+    font-size: 13.5px !important;
+    line-height: 1.3 !important;
+    height: auto !important;
+    max-width: 100% !important;
+  }
+
+  html:root[data-theme] .conv-header-meta-row {
+    order: 5 !important;
+    flex: 1 0 100% !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    margin-top: 0 !important;
+    padding-top: 5px !important;
+    border-top: 1px solid var(--border-subtle) !important;
+  }
+
+  /* Restore ticket properties, SLA & triage controls cleanly in narrow chat header */
+  html:root[data-theme] #ticket-id-badge,
+  html:root[data-theme] #conversation-header #ticket-properties-bar {
+    display: flex !important;
+  }
+  html:root[data-theme] #ticket-id-badge {
+    display: inline-flex !important;
+  }
+
+  html:root[data-theme] #conversation-header #ticket-properties-bar {
+    width: 100% !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 5px 6px !important;
+    max-width: 100% !important;
+  }
+
+  html:root[data-theme] #conversation-session {
+    color: var(--ink-muted) !important;
+    font-size: 11px !important;
+    padding: 1px 6px !important;
+    background: var(--bg-sunken) !important;
+    border: 1px solid var(--border-subtle) !important;
+    border-radius: 6px !important;
+  }
+
+  html:root[data-theme] #conversation-header .tp-divider {
+    display: none !important;
+  }
+
+  html:root[data-theme] #conversation-header .tp-item--tags {
+    width: auto !important;
+    flex: 0 1 auto !important;
+    max-width: 100% !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 4px 5px !important;
+  }
+
+  html:root[data-theme] #conversation-header .tag-chips {
+    display: inline-flex !important;
+    flex: 0 1 auto !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    flex-wrap: wrap !important;
+    overflow: visible !important;
+    gap: 4px !important;
+  }
+  html:root[data-theme] #conversation-header .tag-chips:empty {
+    display: none !important;
+  }
+
+  html:root[data-theme] #conversation-header .chat-tag-popover-anchor {
+    flex-shrink: 0 !important;
+  }
+
+  html:root[data-theme] .chat-tag-popover {
+    width: min(270px, calc(100vw - 24px)) !important;
+  }
+
+  html:root[data-theme] .conv-header-actions {
+    order: 4 !important;
+    flex-shrink: 0 !important;
+    align-self: center !important;
+    gap: 5px !important;
+    margin-left: auto !important;
+  }
+
+  html:root[data-theme] #resolve-btn {
+    background: var(--btn-primary-bg) !important;
+    background-color: var(--btn-primary-bg) !important;
+    color: var(--btn-primary-text) !important;
+    border: 1px solid transparent !important;
+    border-radius: 8px !important;
+    padding: 5px 10px !important;
+    font-size: 11.5px !important;
+    font-weight: 600 !important;
+  }
+
+  html:root[data-theme] #customer-sidebar-toggle {
+    color: var(--ink-soft) !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 8px !important;
+    width: 30px !important;
+    height: 30px !important;
+    padding: 0 !important;
+  }
+  html:root[data-theme] #customer-sidebar-toggle svg {
+    stroke: currentColor !important;
+    color: currentColor !important;
+    width: 16px !important;
+    height: 16px !important;
+  }
+
+  /* Message Stream (Keep Wrennon Token Colors & Sender Metadata) */
+  html:root[data-theme] #agent-messages {
+    background: var(--bg-base) !important;
+    padding: 12px 10px !important;
+    gap: 8px !important;
+  }
+
+  html:root[data-theme] .msg-name {
+    display: flex !important;
+    font-size: 11px !important;
+  }
+
+  html:root[data-theme] .msg {
+    max-width: min(88%, 540px) !important;
+    padding: 9px 12px !important;
+    font-size: 13.5px !important;
+  }
+
+  html:root[data-theme] .msg--human,
+  html:root[data-theme] .msg--user,
+  html:root[data-theme] .msg--customer {
+    background: var(--msg-customer-bg) !important;
+    background-color: var(--msg-customer-bg) !important;
+    color: var(--msg-customer-text) !important;
+    border: 1px solid var(--msg-customer-border) !important;
+    border-left: 2px solid var(--accent) !important;
+  }
+
+  html:root[data-theme] .msg--ai,
+  html:root[data-theme] .msg--bot {
+    background: var(--msg-ai-bg) !important;
+    background-color: var(--msg-ai-bg) !important;
+    color: var(--msg-ai-text) !important;
+    border: 1px solid var(--msg-ai-border) !important;
+    border-right: 2px solid var(--accent) !important;
+  }
+
+  html:root[data-theme] .msg--agent {
+    background: var(--msg-agent-bg) !important;
+    background-color: var(--msg-agent-bg) !important;
+    color: var(--msg-agent-text) !important;
+    border: 1px solid var(--msg-agent-border) !important;
+    border-right: 2px solid var(--accent) !important;
+  }
+
+  html:root[data-theme] .msg--internal {
+    background: var(--msg-note-bg) !important;
+    background-color: var(--msg-note-bg) !important;
+    color: var(--ink) !important;
+    border: 1px dashed var(--msg-note-border) !important;
+    border-right: 2px solid var(--accent) !important;
+  }
+
+  html:root[data-theme] .msg-time,
+  html:root[data-theme] .msg-footer {
+    float: none !important;
+    margin-left: 0 !important;
+    color: var(--ink-muted) !important;
+  }
+
+  /* Composer on Narrow Screen: Full-Width Card with Clean Inline Send Button */
+  html:root[data-theme] #chat-footer-wrapper,
+  html:root[data-theme] .chat-footer-wrapper {
+    background: var(--bg-base) !important;
+    padding: 6px 10px max(10px, env(safe-area-inset-bottom)) !important;
+  }
+
+  html:root[data-theme] .surface-composer {
+    display: flex !important;
+    flex-direction: column !important;
+    width: 100% !important;
+    padding: 0 !important;
+  }
+
+  html:root[data-theme] #agent-input-row,
+  html:root[data-theme] .surface-composer-card,
+  html:root[data-theme] .chat-composer-card {
+    position: relative !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 8px 10px !important;
+    border-radius: 14px !important;
+    background: var(--bg-surface) !important;
+    background-color: var(--bg-surface) !important;
+    border: 1px solid var(--border) !important;
+    outline: none !important;
+    box-shadow: var(--shadow-sm) !important;
+  }
+
+  html:root[data-theme] #agent-message-input {
+    color: var(--ink) !important;
+    font-size: 14px !important;
+  }
+
+  html:root[data-theme] #chat-input-wrapper,
+  html:root[data-theme] .agy-composer-footer {
+    border-top: 1px solid var(--border-subtle) !important;
+    padding-top: 6px !important;
+    margin-top: 4px !important;
+  }
+
+  html:root[data-theme] .composer-icon-btn {
+    color: var(--ink-soft) !important;
+  }
+
+  html:root[data-theme] #agent-send-toggle {
+    background: var(--bg-sunken) !important;
+    background-color: var(--bg-sunken) !important;
+    color: var(--ink-soft) !important;
+    border: 1px solid var(--border) !important;
+    height: 28px !important;
+    padding: 0 9px !important;
+    border-radius: 8px !important;
+    font-size: 11.5px !important;
+  }
+
+  html:root[data-theme] #agent-send-btn,
+  html:root[data-theme] .agy-send-button {
+    position: static !important;
+    right: auto !important;
+    bottom: auto !important;
+    width: 32px !important;
+    height: 32px !important;
+    min-width: 32px !important;
+    min-height: 32px !important;
+    border-radius: 9px !important;
+    background: var(--accent) !important;
+    background-color: var(--accent) !important;
+    color: var(--accent-ink) !important;
+    box-shadow: none !important;
+  }
+  html:root[data-theme] #agent-send-btn svg {
+    width: 15px !important;
+    height: 15px !important;
+    stroke: currentColor !important;
+    color: inherit !important;
+  }
+
+  /* Slide-Over Customer Details Sheet on Mobile (anchored cleanly below chat header) */
+  html:root[data-theme] .customer-sidebar {
+    position: absolute !important;
+    top: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    left: auto !important;
+    height: 100% !important;
+    width: min(350px, 100%) !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    z-index: 60 !important;
+    box-shadow: var(--shadow-2xl) !important;
+  }
+  html:root[data-theme] .customer-sidebar.hidden {
+    transform: translateX(calc(100% + 20px)) !important;
+    margin-right: 0 !important;
+  }
+}
+
+/* ── 4. Ultra-Narrow Phones / Small Windows (<= 460px) ── */
+@media (max-width: 460px) {
+  html:root[data-theme] #global-nav {
+    height: 50px !important;
+    min-height: 50px !important;
+    max-height: 50px !important;
+  }
+  html:root[data-theme] #global-nav .nav-label {
+    display: none !important;
+  }
+  html:root[data-theme] #conv-header-avatar {
+    display: none !important;
+  }
+  html:root[data-theme] #conversation-header {
+    padding: 7px 8px !important;
+    gap: 5px !important;
+  }
+  html:root[data-theme] #resolve-btn {
+    padding: 4px 8px !important;
+    font-size: 11px !important;
+  }
+  html:root[data-theme] .msg {
+    max-width: 93% !important;
+  }
+}
+
+/* ── 5. Short Viewport Height ("Minimized / Snap-Top-Half / DevTools Open") ── */
+@media (max-height: 560px) and (min-width: 769px) {
+  html:root[data-theme] #global-nav {
+    padding: 6px 0 !important;
+  }
+  html:root[data-theme] #global-nav .global-nav-logo {
+    height: 30px !important;
+    margin-bottom: 2px !important;
+  }
+  html:root[data-theme] #global-nav .global-nav-top,
+  html:root[data-theme] #global-nav .global-nav-bottom {
+    gap: 4px !important;
+  }
+  html:root[data-theme] #global-nav .global-nav-btn {
+    width: 34px !important;
+    height: 32px !important;
+    margin: 1px auto !important;
+  }
+}
+
+@media (max-height: 560px) {
+  html:root[data-theme] #conversation-header {
+    min-height: 44px !important;
+    padding: 6px 12px !important;
+    gap: 6px !important;
+  }
+
+  html:root[data-theme] #conversation-header .tag-chips {
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    scrollbar-width: none !important;
+  }
+
+  html:root[data-theme] .order-popup {
+    max-height: 108px !important;
+  }
+  html:root[data-theme] .order-popup__body {
+    max-height: 78px !important;
+  }
+
+  html:root[data-theme] #agent-messages {
+    padding: 10px 12px !important;
+    gap: 6px !important;
+  }
+
+  html:root[data-theme] #chat-footer-wrapper {
+    padding: 6px 12px 8px !important;
+  }
+
+  html:root[data-theme] #agent-input-row {
+    padding: 6px 10px !important;
+  }
+
+  html:root[data-theme] #agent-message-input {
+    max-height: 68px !important;
+    min-height: 22px !important;
+  }
+
+  html:root[data-theme] #login-card,
+  html:root[data-theme] .settings-modal-card.ag-studio-modal {
+    max-height: calc(100dvh - 16px) !important;
+    overflow-y: auto !important;
+  }
+}
+
+@media (max-width: 768px) and (max-height: 500px) {
+  html:root[data-theme] #global-nav {
+    height: 46px !important;
+    min-height: 46px !important;
+    max-height: 46px !important;
+  }
+  html:root[data-theme] #global-nav .nav-label {
+    display: none !important;
+  }
+  html:root[data-theme] #sidebar-header {
+    height: 44px !important;
+    min-height: 44px !important;
+    max-height: 44px !important;
+  }
+  html:root[data-theme] #section-tabs {
+    height: 36px !important;
+    min-height: 36px !important;
+    max-height: 36px !important;
+  }
+  html:root[data-theme] #sidebar {
+    padding-bottom: 46px !important;
   }
 }

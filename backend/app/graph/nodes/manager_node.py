@@ -25,13 +25,58 @@ DESIGN INTENT — read this before touching the prompt:
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.graph.state import ConversationState
 from app.services.llm import _safe_llm_call, mask_pii
 from app.logger import logger
 from app.security.sanitize import render_brand_voice
+
+
+class ManagerDecision(BaseModel):
+    """Validated structured output schema for the manager planning node."""
+
+    model_config = ConfigDict(extra="allow")
+
+    reasoning: str = ""
+    intent_category: str | None = None
+    tools_to_run: list[dict[str, Any]] = Field(default_factory=list)
+    ready_to_respond: bool = False
+    handoff_required: bool = False
+    handoff_reason: str = ""
+    resolved_required: bool = False
+    sentiment: str | None = None
+    language: str | None = None
+    direct_reply: str | None = None
+
+    @field_validator("reasoning", "handoff_reason", mode="before")
+    @classmethod
+    def _none_to_empty_str(cls, v: Any) -> str:
+        return "" if v is None else str(v)
+
+    @field_validator("tools_to_run", mode="before")
+    @classmethod
+    def _normalize_tools_to_run(cls, v: Any) -> list[dict[str, Any]]:
+        if v is None:
+            return []
+        if isinstance(v, (dict, str)):
+            v = [v]
+        if not isinstance(v, list):
+            raise ValueError("tools_to_run must be a list of tool calls")
+        out: list[dict[str, Any]] = []
+        for item in v:
+            if isinstance(item, str):
+                out.append({"name": item, "args": {}})
+            elif isinstance(item, dict):
+                out.append(item)
+            else:
+                raise ValueError("Each tools_to_run item must be an object or tool name string")
+        return out
 
 MAX_ITERATIONS = 2  # tool_executor rounds allowed per user turn — see builder.py
 
@@ -49,7 +94,7 @@ SYSTEM_PROMPT = """You are the decision-making core of Wrennon's customer suppor
 - show_page(destination): suggest a page: "product:<name>", "category:<outerwear|footwear|essentials|accessories>", "bag", "checkout", "account", "orders", "home". Use it ONLY when the customer explicitly asks to see or go somewhere; never for order status or other questions.
 - get_my_bag(): what is in the customer's bag. Use for any bag/cart question; never say you cannot see the bag before calling it.
 - cancel_order(order_id, confirmed): cancel an unshipped order. First call asks for confirmation; call again with confirmed=true only after a clear yes. Never say it is cancelled unless the result says so.
-- change_order_address(order_id, address, city, zip, confirmed): change where an unshipped order is delivered. Read the full new address back; confirmed=true only after a clear yes.
+- change_order_address(order_id, address, city, zip, confirmed): change where an unshipped order is delivered (if the street address shows as [ADDRESS HIDDEN], still call the tool passing "[ADDRESS HIDDEN]" and any visible city/zip). Read the full new address back; confirmed=true only after a clear yes.
 - change_order_size(order_id, product, new_size, confirmed): swap an item's size in an unshipped order. Confirm first, then confirmed=true.
 - add_item_to_order(order_id, product, size, quantity, confirmed): add an item to an unshipped order; the result states the new total. Confirm first, then confirmed=true.
 - reorder(order_id): put a past order's items (default: the latest) back in the signed-in customer's bag. They check out themselves.
@@ -202,6 +247,15 @@ async def manager_node(state: ConversationState) -> ConversationState:
     if context_block:
         system_content += f"\n\n## Context for this decision\n{context_block}"
 
+    try:
+        from app.services.ai_custom_tools import format_custom_tools_prompt_section, load_active_custom_tools_sync
+
+        custom_tools = await asyncio.to_thread(load_active_custom_tools_sync, state.get("tenant_id"))
+        if custom_tools:
+            system_content += format_custom_tools_prompt_section(custom_tools)
+    except Exception as exc:
+        logger.debug("Skipping custom AI tools prompt load: %s", exc)
+
     llm_messages = [{"role": "system", "content": system_content}]
 
     # Trim to recent 4 messages to stay well within Groq TPM limits
@@ -232,11 +286,17 @@ async def manager_node(state: ConversationState) -> ConversationState:
             result_str = await _safe_llm_call(
                 llm_messages,
                 temperature=0.1,
-                max_tokens=600,
+                max_tokens=1200,
                 is_json=True,
                 prefer_openrouter=prefer_openrouter
             )
-            decision = json.loads(result_str)
+            cleaned_json = (result_str or "").strip()
+            if "{" in cleaned_json and "}" in cleaned_json:
+                cleaned_json = cleaned_json[cleaned_json.find("{") : cleaned_json.rfind("}") + 1]
+            raw_decision = json.loads(cleaned_json)
+            if not isinstance(raw_decision, dict):
+                raise ValueError("Manager output must be a JSON object")
+            decision = ManagerDecision.model_validate(raw_decision).model_dump()
             break
         except (json.JSONDecodeError, TypeError, ValueError) as e:
             last_error = e

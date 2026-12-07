@@ -16,9 +16,10 @@ import asyncio
 import os
 import re
 import base64
+import time
 from groq import AsyncGroq, BadRequestError
 import openai
-from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_not_exception_type
+from tenacity import retry, stop_after_attempt, wait_exponential
 from tenacity import retry_if_exception as _retry_if_exception
 
 _ALT_GROQ = {"openai/gpt-oss-20b": "openai/gpt-oss-120b", "openai/gpt-oss-120b": "openai/gpt-oss-20b"}   # each model has its own per-minute allowance
@@ -51,26 +52,49 @@ from app.config import settings
 from app.logger import logger
 from app.security.sanitize import sanitize_llm_derived
 
+
+async def _tracked_chat_completion(provider: str, client, model_name: str, /, **kwargs):
+    """Record provider metadata non-blockingly without letting telemetry affect reply latency."""
+    from app.services.telemetry import enqueue_llm_usage
+
+    started = time.perf_counter()
+    response = None
+    error = None
+    try:
+        response = await client.chat.completions.create(**kwargs)
+        return response
+    except Exception as exc:
+        error = exc
+        raise
+    finally:
+        try:
+            enqueue_llm_usage(
+                provider=provider,
+                model=model_name,
+                usage=getattr(response, "usage", None),
+                started_at=started,
+                error=error,
+            )
+        except Exception as exc:  # telemetry is best-effort
+            logger.warning("LLM usage telemetry failed (%s)", type(exc).__name__)
+
 # Explicit timeouts: a hung provider must fail fast so the fallback chain can run,
 # instead of leaving the customer waiting for the SDK default.
-LLM_TIMEOUT_SECONDS = float(os.environ.get("LLM_TIMEOUT_SECONDS", "30"))
+LLM_TIMEOUT_SECONDS = float(os.environ.get("LLM_TIMEOUT_SECONDS") or settings.llm_timeout_seconds)
 
 _client = AsyncGroq(api_key=settings.groq_api_key, max_retries=0, timeout=LLM_TIMEOUT_SECONDS)
-_openai_client = (
-    openai.AsyncOpenAI(api_key=settings.openai_api_key, max_retries=0, timeout=LLM_TIMEOUT_SECONDS)
-    if settings.openai_api_key else None
-)
 _openrouter_client = openai.AsyncOpenAI(
     base_url="https://openrouter.ai/api/v1",
     api_key=settings.openrouter_api_key,
     max_retries=0,
     timeout=LLM_TIMEOUT_SECONDS,
     default_headers={
-        "HTTP-Referer": "http://localhost:3000",
-        "X-Title": "Wrennon Showcase",
+        "HTTP-Referer": settings.public_base_url or "https://wrennon.local",
+        "X-Title": "Wrennon Helpdesk",
     }
 ) if settings.openrouter_api_key else None
 OPENROUTER_MODEL = getattr(settings, "openrouter_model", None) or "nvidia/nemotron-3.5-super-vl:free"
+_openrouter_allowed = bool(_openrouter_client) and settings.openrouter_fallback_allowed
 DISABLE_GPT_OSS_20B = True
 
 
@@ -84,21 +108,46 @@ def _read_bytes(path: str) -> bytes:
 from app.security.pii import mask_pii  # noqa: E402,F401
 
 
+_REASONING_MODEL_MARKERS = ("gpt-oss", "nemotron", "deepseek-r1", "qwq", "qwen3", "/o1", "/o3", ":thinking")
+
+
+def _is_reasoning_model(model: str | None) -> bool:
+    low = (model or "").strip().lower()
+    return any(marker in low for marker in _REASONING_MODEL_MARKERS)
+
+
+def _effective_max_tokens(model: str | None, requested_tokens: int, *, is_json: bool = False) -> int:
+    """Guarantee sufficient completion budget when models spend tokens on internal thinking."""
+    req = max(1, int(requested_tokens or 400))
+    if not _is_reasoning_model(model):
+        return req
+    floor = settings.llm_reasoning_json_min_tokens if is_json else settings.llm_reasoning_min_tokens
+    return max(req, int(floor))
+
+
+def _openrouter_should_retry(exc: BaseException) -> bool:
+    """Only retry transient transport/5xx errors; switch providers immediately on empty/bad JSON or 429."""
+    return not isinstance(exc, (openai.RateLimitError, ValueError))
+
+
 @retry(
     stop=stop_after_attempt(3),
     wait=_groq_wait,
     reraise=True,
     retry=_retry_if_exception(_groq_should_retry)
 )
-async def _safe_groq_call(messages: list, temperature: float = 0.2, max_tokens: int = 400, model_override: str = None) -> str:
+async def _safe_groq_call(messages: list, temperature: float = 0.2, max_tokens: int = 600, model_override: str = None) -> str:
     """Wrapper around Groq API calls with retry logic."""
     import time
     start_time = time.time()
-    response = await _client.chat.completions.create(
-        model=model_override or MODEL,
+    target_model = model_override or MODEL
+    effective_max_tokens = _effective_max_tokens(target_model, max_tokens, is_json=False)
+    response = await _tracked_chat_completion(
+        "groq", _client, target_model,
+        model=target_model,
         messages=messages,
         temperature=temperature,
-        max_tokens=max_tokens,
+        max_tokens=effective_max_tokens,
     )
     logger.info(f"[TIMING] Groq Chat Completion took {time.time() - start_time:.3f}s")
     result = response.choices[0].message.content
@@ -113,16 +162,19 @@ async def _safe_groq_call(messages: list, temperature: float = 0.2, max_tokens: 
     reraise=True,
     retry=_retry_if_exception(_groq_should_retry)
 )
-async def _safe_groq_json_call(messages: list, temperature: float = 0.2, max_tokens: int = 1000, model_override: str = None) -> str:
+async def _safe_groq_json_call(messages: list, temperature: float = 0.2, max_tokens: int = 1200, model_override: str = None) -> str:
     """Wrapper around Groq API calls specifically for JSON output."""
     import time
     start_time = time.time()
     try:
-        response = await _client.chat.completions.create(
-            model=model_override or MODEL,
+        target_model = model_override or MODEL
+        effective_max_tokens = _effective_max_tokens(target_model, max_tokens, is_json=True)
+        response = await _tracked_chat_completion(
+            "groq", _client, target_model,
+            model=target_model,
             messages=messages,
             temperature=temperature,
-            max_tokens=max_tokens,
+            max_tokens=effective_max_tokens,
             response_format={"type": "json_object"}
         )
         logger.info(f"[TIMING] Groq JSON Completion took {time.time() - start_time:.3f}s")
@@ -167,42 +219,12 @@ async def _safe_groq_json_call(messages: list, temperature: float = 0.2, max_tok
 
 
 @retry(
-    stop=stop_after_attempt(3),
-    wait=wait_exponential(multiplier=1, min=2, max=10),
+    stop=stop_after_attempt(2),
+    wait=wait_exponential(multiplier=1, min=1, max=4),
     reraise=True,
-    retry=retry_if_not_exception_type(openai.RateLimitError)
+    retry=_retry_if_exception(_openrouter_should_retry),
 )
-async def _safe_openai_call(messages: list, temperature: float = 0.2, max_tokens: int = 400, is_json: bool = False) -> str:
-    """Fallback to OpenAI if Groq fails."""
-    if not _openai_client:
-        return ""
-    logger.info("Falling back to OpenAI API...")
-    kwargs = {
-        "model": "gpt-5.4-mini",
-        "messages": messages,
-        "temperature": temperature,
-        "max_completion_tokens": max_tokens,
-    }
-    if is_json:
-        kwargs["response_format"] = {"type": "json_object"}
-
-    import time
-    start_time = time.time()
-    response = await _openai_client.chat.completions.create(**kwargs)
-    logger.info(f"[TIMING] OpenAI Completion took {time.time() - start_time:.3f}s")
-    result = response.choices[0].message.content
-    if result and result.strip():
-        return result.strip()
-    raise ValueError("OpenAI returned empty response")
-
-
-@retry(
-    stop=stop_after_attempt(3),
-    wait=wait_exponential(multiplier=1, min=2, max=10),
-    reraise=True,
-    retry=retry_if_not_exception_type(openai.RateLimitError)
-)
-async def _safe_openrouter_call(messages: list, temperature: float = 0.2, max_tokens: int = 400, model_override: str = None) -> str:
+async def _safe_openrouter_call(messages: list, temperature: float = 0.2, max_tokens: int = 600, model_override: str = None) -> str:
     if not _openrouter_client:
         return ""
     import time
@@ -211,8 +233,9 @@ async def _safe_openrouter_call(messages: list, temperature: float = 0.2, max_to
     if model_override and not model_override.startswith("openai/gpt-oss"):
         target_model = model_override
 
-    effective_max_tokens = max(max_tokens, 350)
-    response = await _openrouter_client.chat.completions.create(
+    effective_max_tokens = _effective_max_tokens(target_model, max_tokens, is_json=False)
+    response = await _tracked_chat_completion(
+        "openrouter", _openrouter_client, target_model,
         model=target_model,
         messages=messages,
         temperature=temperature,
@@ -230,12 +253,12 @@ async def _safe_openrouter_call(messages: list, temperature: float = 0.2, max_to
 
 
 @retry(
-    stop=stop_after_attempt(3),
-    wait=wait_exponential(multiplier=1, min=2, max=10),
+    stop=stop_after_attempt(2),
+    wait=wait_exponential(multiplier=1, min=1, max=4),
     reraise=True,
-    retry=retry_if_not_exception_type(openai.RateLimitError)
+    retry=_retry_if_exception(_openrouter_should_retry),
 )
-async def _safe_openrouter_json_call(messages: list, temperature: float = 0.2, max_tokens: int = 1000, model_override: str = None) -> str:
+async def _safe_openrouter_json_call(messages: list, temperature: float = 0.2, max_tokens: int = 1200, model_override: str = None) -> str:
     if not _openrouter_client:
         return ""
     import time
@@ -244,8 +267,9 @@ async def _safe_openrouter_json_call(messages: list, temperature: float = 0.2, m
     if model_override and not model_override.startswith("openai/gpt-oss"):
         target_model = model_override
 
-    effective_max_tokens = max(max_tokens, 500)
-    response = await _openrouter_client.chat.completions.create(
+    effective_max_tokens = _effective_max_tokens(target_model, max_tokens, is_json=True)
+    response = await _tracked_chat_completion(
+        "openrouter", _openrouter_client, target_model,
         model=target_model,
         messages=messages,
         temperature=temperature,
@@ -271,8 +295,75 @@ async def _safe_openrouter_json_call(messages: list, temperature: float = 0.2, m
     raise ValueError("OpenRouter returned empty JSON response")
 
 
-# OpenAI fallback disabled temporarily (no active credits; skips directly to OpenRouter)
-ENABLE_OPENAI_FALLBACK = False
+def _is_openrouter_active() -> bool:
+    return bool(_openrouter_client) and bool(_openrouter_allowed) and settings.openrouter_fallback_allowed
+
+
+async def _safe_llm_call_impl(
+    messages: list,
+    temperature: float = 0.2,
+    max_tokens: int = 400,
+    is_json: bool = False,
+    model_override: str = None,
+    prefer_openrouter: bool = False,
+) -> str:
+    """Calls Groq -> OpenRouter (or OpenRouter first when requested) guarded by circuit breakers."""
+    from app.services.circuit_breaker import groq_breaker, openrouter_breaker
+
+    async def _call_openrouter() -> str:
+        if not _is_openrouter_active() or not openrouter_breaker.allow_request():
+            raise RuntimeError("OpenRouter unavailable or circuit open")
+        try:
+            res = (
+                await _safe_openrouter_json_call(messages, temperature, max_tokens, model_override)
+                if is_json
+                else await _safe_openrouter_call(messages, temperature, max_tokens, model_override)
+            )
+            openrouter_breaker.record_success()
+            return res
+        except Exception:
+            openrouter_breaker.record_failure()
+            raise
+
+    async def _call_groq() -> str:
+        if not groq_breaker.allow_request():
+            raise RuntimeError("Groq circuit breaker open")
+        groq_model = MODEL if (DISABLE_GPT_OSS_20B and (not model_override or model_override == "openai/gpt-oss-20b")) else (model_override or MODEL)
+        try:
+            res = await _groq_with_failover(messages, temperature, max_tokens, is_json, groq_model)
+            groq_breaker.record_success()
+            return res
+        except Exception:
+            groq_breaker.record_failure()
+            raise
+
+    if prefer_openrouter and _is_openrouter_active() and openrouter_breaker.allow_request():
+        try:
+            return await _call_openrouter()
+        except Exception as or_e:
+            logger.warning("OpenRouter (%s) failed (%s); falling back to Groq.", OPENROUTER_MODEL, type(or_e).__name__)
+            try:
+                return await _call_groq()
+            except Exception as ge:
+                logger.error("Groq fallback failed: %s", type(ge).__name__)
+                return ""
+
+    # Default flow: Groq primary, OpenRouter fallback
+    try:
+        return await _call_groq()
+    except Exception as e:
+        logger.warning("Groq API failed (%s); trying OpenRouter fallback.", type(e).__name__)
+
+    if not _is_openrouter_active():
+        logger.error("No approved LLM fallback is configured.")
+        return ""
+    try:
+        return await _call_openrouter()
+    except Exception as or_e:
+        logger.error("OpenRouter fallback failed: %s", type(or_e).__name__)
+
+    return ""
+
 
 async def _safe_llm_call(
     messages: list,
@@ -281,51 +372,26 @@ async def _safe_llm_call(
     is_json: bool = False,
     model_override: str = None,
     prefer_openrouter: bool = False,
+    purpose: str = "assistant",
 ) -> str:
-    """Calls Groq (gpt-oss-120b) or OpenRouter (nvidia/nemotron-3.5-super-vl:free).
-    - If prefer_openrouter=True (turn 3+): OpenRouter is primary, Groq 120b is fallback.
-    - If prefer_openrouter=False (turns 1-2): Groq 120b is primary, OpenRouter is fallback.
-    - gpt-oss-20b is disabled.
-    """
-    if prefer_openrouter and _openrouter_client:
-        try:
-            if is_json:
-                return await _safe_openrouter_json_call(messages, temperature, max_tokens, model_override)
-            return await _safe_openrouter_call(messages, temperature, max_tokens, model_override)
-        except Exception as or_e:
-            logger.warning(f"OpenRouter ({OPENROUTER_MODEL}) failed: {or_e}. Falling back to Groq ({MODEL})...")
-            try:
-                groq_model = MODEL if (DISABLE_GPT_OSS_20B and (not model_override or model_override == "openai/gpt-oss-20b")) else (model_override or MODEL)
-                return await _groq_with_failover(messages, temperature, max_tokens, is_json, groq_model)
-            except Exception as ge:
-                logger.error(f"Groq fallback also failed: {ge}")
-                return ""
+    """Attach a bounded purpose label and hard stage timeout so no hung provider blocks a turn."""
+    from app.services.telemetry import llm_purpose_context
 
-    # Default flow: Groq first, OpenRouter fallback
+    token = llm_purpose_context.set((purpose or "assistant")[:48])
+    stage_timeout = max(0.05, float(settings.llm_stage_timeout_seconds or 22.0))
     try:
-        groq_model = MODEL if (DISABLE_GPT_OSS_20B and (not model_override or model_override == "openai/gpt-oss-20b")) else (model_override or MODEL)
-        return await _groq_with_failover(messages, temperature, max_tokens, is_json, groq_model)
-    except Exception as e:
-        logger.warning(f"Groq API ({model_override or MODEL}) failed: {e}. Falling back to {'OpenAI' if ENABLE_OPENAI_FALLBACK else 'OpenRouter'}...")
-        
-    if ENABLE_OPENAI_FALLBACK and _openai_client:
-        try:
-            return await _safe_openai_call(messages, temperature, max_tokens, is_json)
-        except Exception as oe:
-            logger.error(f"OpenAI fallback completely failed after retries: {oe}. Falling back to OpenRouter...")
-            
-    if not _openrouter_client:
-        logger.error("No fallback model is configured: set OPENROUTER_API_KEY in backend/.env")
+        return await asyncio.wait_for(
+            _safe_llm_call_impl(
+                messages=messages, temperature=temperature, max_tokens=max_tokens,
+                is_json=is_json, model_override=model_override, prefer_openrouter=prefer_openrouter,
+            ),
+            timeout=stage_timeout,
+        )
+    except asyncio.TimeoutError:
+        logger.warning("LLM stage timed out after %.1fs (purpose=%s)", stage_timeout, purpose)
         return ""
-    if _openrouter_client:
-        try:
-            if is_json:
-                return await _safe_openrouter_json_call(messages, temperature, max_tokens, model_override)
-            return await _safe_openrouter_call(messages, temperature, max_tokens, model_override)
-        except Exception as or_e:
-            logger.error(f"OpenRouter fallback completely failed: {or_e}")
-            
-    return ""
+    finally:
+        llm_purpose_context.reset(token)
 
 
 from app.services.uploads import resolve_own_upload  # noqa: E402
@@ -374,7 +440,7 @@ async def auto_translate_if_needed(text: str) -> str:
     ]
     
     try:
-        result = await _safe_llm_call(llm_messages, temperature=0.0, max_tokens=200)
+        result = await _safe_llm_call(llm_messages, temperature=0.0, max_tokens=600, purpose="translation")
         if result and "ENGLISH" not in result.strip().upper():
             return f"{text}\n\n*{result.strip()}*"
         return text
@@ -435,7 +501,8 @@ async def describe_image_if_present(text: str, session_id: str | None = None) ->
                     [{"role": "user", "content": content_list}], 
                     temperature=0.2, 
                     max_tokens=1024, 
-                    model_override="qwen/qwen3.8-27b"
+                    model_override=VISION_MODEL,
+                    purpose="vision_description",
                 )
                 if desc:
                     # Strip <think> blocks even if unclosed
@@ -455,8 +522,10 @@ async def describe_image_if_present(text: str, session_id: str | None = None) ->
     return text
 
 
-MODEL = "openai/gpt-oss-120b"
-LIGHT_MODEL = "openai/gpt-oss-120b"
+MODEL = settings.llm_primary_model
+LIGHT_MODEL = settings.llm_primary_model
+VISION_MODEL = settings.llm_vision_model
+SAFETY_MODEL = settings.llm_safety_model
 # Groq deprecated meta-llama/llama-4-scout-17b-16e-instruct on June 17,
 # 2026 (free/developer tier) and recommends this model as the direct
 # replacement. If Groq changes their lineup again, check
@@ -513,7 +582,7 @@ async def generate_conversation_summary(
         {"role": "user", "content": f"Transcript:\n{transcript_text}"}
     ]
 
-    result = await _safe_llm_call(messages=llm_messages, temperature=0.1, max_tokens=1024, model_override=LIGHT_MODEL)
+    result = await _safe_llm_call(messages=llm_messages, temperature=0.1, max_tokens=1024, model_override=LIGHT_MODEL, purpose="handoff_summary")
     return result or "Customer requested to speak with a human agent."
 
 
@@ -537,7 +606,7 @@ async def update_conversation_summary(messages: list, current_summary: str | Non
         role = "user" if msg.type == "human" else "assistant"
         llm_messages.append({"role": role, "content": mask_pii(msg.content)})
 
-    result = await _safe_llm_call(messages=llm_messages, temperature=0.2, max_tokens=250, model_override=LIGHT_MODEL)
+    result = await _safe_llm_call(messages=llm_messages, temperature=0.2, max_tokens=800, model_override=LIGHT_MODEL, purpose="conversation_summary")
     return result or current_summary or ""
 
 async def validate_security_intent(text: str) -> bool:
@@ -551,7 +620,7 @@ async def validate_security_intent(text: str) -> bool:
         {"role": "user", "content": f"Message: {text}"}
     ]
     try:
-        result = await _safe_llm_call(llm_messages, temperature=0.0, max_tokens=10, model_override="openai/gpt-oss-safeguard-20b")
+        result = await _safe_llm_call(llm_messages, temperature=0.0, max_tokens=600, model_override=SAFETY_MODEL, purpose="safety_check")
         if result and "UNSAFE" in result.strip().upper():
             return False
         return True

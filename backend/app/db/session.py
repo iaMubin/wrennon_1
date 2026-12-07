@@ -11,8 +11,10 @@ because SQLAlchemy's ORM abstracts the actual database engine away.
 from __future__ import annotations
 
 from collections.abc import Generator
+import os
+import sys
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import settings
@@ -39,10 +41,54 @@ def build_connect_args(url: str, sslmode: str | None, app_env: str) -> dict:
 
 _connect_args = build_connect_args(settings.database_url, settings.database_sslmode, settings.app_env)
 
-# pool_pre_ping: transparently replace connections the server/proxy has dropped (idle timeouts on PaaS
-# Postgres otherwise surface as random 500s).
-engine = create_engine(settings.database_url, connect_args=_connect_args,
-                       pool_pre_ping=not settings.database_url.startswith("sqlite"))
+_is_sqlite = settings.database_url.startswith("sqlite")
+_engine_kwargs: dict = {
+    "connect_args": _connect_args,
+    # pool_pre_ping: transparently replace connections the server/proxy has dropped.
+    "pool_pre_ping": not _is_sqlite,
+}
+if not _is_sqlite:
+    _engine_kwargs.update({
+        "pool_size": settings.db_pool_size,
+        "max_overflow": settings.db_max_overflow,
+        "pool_timeout": settings.db_pool_timeout_seconds,
+        "pool_recycle": settings.db_pool_recycle_seconds,
+    })
+
+engine = create_engine(settings.database_url, **_engine_kwargs)
+
+def configure_sqlite_connection(dbapi_conn, database_url: str, *, enforce_foreign_keys: bool = True) -> None:
+    cur = dbapi_conn.cursor()
+    try:
+        cur.execute("PRAGMA busy_timeout = 5000")
+        if enforce_foreign_keys:
+            cur.execute("PRAGMA foreign_keys = ON")
+        cur.execute("PRAGMA temp_store = MEMORY")
+        cur.execute("PRAGMA cache_size = -16000")
+        if ":memory:" not in database_url:
+            cur.execute("PRAGMA journal_mode = WAL")
+            cur.execute("PRAGMA synchronous = NORMAL")
+    finally:
+        cur.close()
+
+
+if _is_sqlite:
+    @event.listens_for(engine, "connect")
+    def _configure_sqlite(dbapi_conn, _connection_record) -> None:
+        # Preserve legacy test-suite fixture behavior under pytest (including pooled collection connections)
+        # while strictly enforcing FK integrity during normal app/CLI runtime.
+        in_test = bool(os.environ.get("PYTEST_CURRENT_TEST")) or "pytest" in sys.modules or settings.app_env == "test"
+        configure_sqlite_connection(dbapi_conn, settings.database_url, enforce_foreign_keys=not in_test)
+elif settings.db_statement_timeout_ms > 0:
+    @event.listens_for(engine, "connect")
+    def _configure_postgres(dbapi_conn, _connection_record) -> None:
+        cur = dbapi_conn.cursor()
+        try:
+            cur.execute(f"SET statement_timeout = {int(settings.db_statement_timeout_ms)}")
+        except Exception:  # noqa: BLE001 - non-PG drivers or restricted proxies must not break boot
+            pass
+        finally:
+            cur.close()
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine, class_=TenantSession)
 

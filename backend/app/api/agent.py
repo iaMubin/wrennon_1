@@ -14,7 +14,6 @@ import json
 from fastapi import APIRouter, Depends, HTTPException, Body, status, Response, Form, BackgroundTasks, Request, Query
 from fastapi.security import OAuth2PasswordRequestForm
 import pyotp
-from app.services.qa import process_resolved_conversation_tasks
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session, selectinload
 from sqlalchemy import or_, func
@@ -29,6 +28,7 @@ import re
 from app.services.mock_apis import get_order_status, get_order_by_email, get_customer_info
 from app.db.models import Agent, Conversation, Message, AuditLog, CSATResponse, CannedResponse, SavedView, SystemSetting
 from app.db.session import get_db
+from app.db.tenancy import canonical_tenant_id
 from app.realtime.connection_manager import manager
 import redis.asyncio as redis
 from app.services.integrations import USE_MOCK, get_ecommerce_provider
@@ -215,24 +215,75 @@ async def login(
     except Exception as e:
         logger.warning(f"Redis unavailable while clearing rate-limit counter for {agent.username}: {e}")
 
-    token = create_access_token(subject=agent.username, token_version=agent.token_version)
+    # Determine the target portal tenant from headers / origin / referer
+    requested_portal = (
+        request.headers.get("x-tenant-id")
+        or request.headers.get("x-wrennon-tenant-key")
+        or request.query_params.get("tenant")
+    )
+    if not requested_portal:
+        origin_ref = (
+            (request.headers.get("origin") or "") + " " + (request.headers.get("referer") or "")
+        ).lower()
+        if ":8002" in origin_ref or "northbound" in origin_ref:
+            requested_portal = "northbound-goods"
+        elif ":8001" in origin_ref or "wrennon" in origin_ref:
+            requested_portal = "wrennon"
+
+    # Enforce strict tenant login gate for every account.
+    if requested_portal:
+        account_tenant = (agent.tenant_id or "default").lower()
+        portal_tenant = requested_portal.strip().lower()
+        # "default" is the legacy database id for the same single Wrennon merchant.
+        same_merchant = {account_tenant, portal_tenant} <= {"default", "wrennon"}
+        if not same_merchant and account_tenant != portal_tenant:
+            target_display = "Northbound Goods (Port 8002)" if "northbound" in requested_portal.lower() else "Wrennon Platform (Port 8001)"
+            agent_display = "Northbound Goods" if "northbound" in agent.tenant_id.lower() else "Wrennon"
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Access Denied: Your account belongs to '{agent_display}' and cannot log into '{target_display}'. Please access your own dedicated dashboard.",
+            )
+
+    effective_tenant = agent.tenant_id
+    db.info["tenant_id"] = effective_tenant
+    token = create_access_token(
+        subject=agent.username,
+        token_version=agent.token_version,
+        tenant_id=effective_tenant,
+    )
 
     audit_now(db, agent.username, "login", ip=client_ip)
 
-    # Set httpOnly cookie. Its lifetime now matches the JWT's (it was 7 days
-    # against an 8-hour token).
+    # In local dev (HTTP), secure=False and samesite="lax" so browser doesn't drop cookie
+    is_secure = settings.app_env == "production"
     response.set_cookie(
         key="access_token",
         value=f"Bearer {token}",
         httponly=True,
-        secure=True,     # Must be True for samesite="none" (HTTPS)
-        samesite="none", # Allow cross-origin requests
+        secure=is_secure,
+        samesite="none" if is_secure else "lax",
         max_age=settings.jwt_expire_minutes * 60,
     )
 
-    return {"access_token": token, "token_type": "bearer",  # nosec B105 - OAuth token type label, not a secret
-            "role": agent.role, "dp_url": agent.dp_url, "full_name": agent.full_name,
-            "suggestions_enabled": bool(getattr(agent, "suggestions_enabled", True))}
+    tenant_name = (
+        "Wrennon"
+        if (settings.enforce_single_merchant or canonical_tenant_id(effective_tenant) == "default")
+        else ("Northbound Goods" if effective_tenant == "northbound-goods" else "Wrennon")
+    )
+    return {
+        "access_token": token,
+        "token_type": "bearer",  # nosec B105 - OAuth token type label, not a secret
+        "username": agent.username,
+        "role": agent.role,
+        "dp_url": agent.dp_url,
+        "full_name": agent.full_name,
+        "employee_id": agent.employee_id,
+        "tenant_id": effective_tenant,
+        "tenant_name": tenant_name,
+        "suggestions_enabled": bool(getattr(agent, "suggestions_enabled", True)),
+        "totp_enabled": bool(getattr(agent, "totp_enabled", False)),
+        "can_manage_api_keys": agent.has_permission("manage_api_keys"),
+    }
 
 @router.post("/agent/logout")
 def logout(
@@ -263,7 +314,14 @@ def get_preferences(
     agent: Agent = Depends(get_current_agent),
 ) -> dict:
     return {
-        "suggestions_enabled": bool(getattr(agent, "suggestions_enabled", True))
+        "suggestions_enabled": bool(getattr(agent, "suggestions_enabled", True)),
+        "username": agent.username,
+        "full_name": agent.full_name,
+        "employee_id": agent.employee_id,
+        "role": agent.role,
+        "dp_url": agent.dp_url,
+        "totp_enabled": bool(getattr(agent, "totp_enabled", False)),
+        "can_manage_api_keys": agent.has_permission("manage_api_keys"),
     }
 
 
@@ -358,39 +416,48 @@ def dashboard_summary(
     now = datetime.now(ds.TZ)
     start_of_today = now.replace(hour=0, minute=0, second=0, microsecond=0)
     start_of_today_utc_naive = ds.to_utc_naive(start_of_today)
+    tid = agent.tenant_id
 
-    open_tickets = db.query(Conversation).filter(Conversation.resolved == False).count()
+    open_tickets = db.query(Conversation).filter(Conversation.resolved == False, Conversation.tenant_id == tid).count()
     unassigned = db.query(Conversation).filter(
         Conversation.assigned_agent == None,
-        Conversation.resolved == False
+        Conversation.resolved == False,
+        Conversation.tenant_id == tid
     ).count()
     solved_today = db.query(Conversation).filter(
         Conversation.resolved == True,
-        Conversation.resolved_at >= start_of_today_utc_naive
+        Conversation.resolved_at >= start_of_today_utc_naive,
+        Conversation.tenant_id == tid
     ).count()
     ai_handling = db.query(Conversation).filter(
-        Conversation.resolved == False, Conversation.handoff_active == False
+        Conversation.resolved == False, Conversation.handoff_active == False,
+        Conversation.tenant_id == tid
     ).count()
     awaiting_human = db.query(Conversation).filter(
-        Conversation.resolved == False, Conversation.handoff_active == True, Conversation.handled_by == None
+        Conversation.resolved == False, Conversation.handoff_active == True, Conversation.handled_by == None,
+        Conversation.tenant_id == tid
     ).count()
     handoff_open = db.query(Conversation).filter(
-        Conversation.resolved == False, Conversation.handoff_active == True
+        Conversation.resolved == False, Conversation.handoff_active == True,
+        Conversation.tenant_id == tid
     ).count()
 
-    csat_avg = db.query(func.avg(CSATResponse.rating)).scalar()
+    csat_avg = db.query(func.avg(CSATResponse.rating)).join(Conversation, Conversation.id == CSATResponse.conversation_id).filter(Conversation.tenant_id == tid).scalar()
     csat_score = round(csat_avg, 1) if csat_avg is not None else None
-    csat_count = db.query(func.count(CSATResponse.id)).scalar() or 0
+    csat_count = db.query(func.count(CSATResponse.id)).join(Conversation, Conversation.id == CSATResponse.conversation_id).filter(Conversation.tenant_id == tid).scalar() or 0
 
     chat_counts = db.query(
         Conversation.assigned_agent,
         func.count(Conversation.id)
     ).filter(
         Conversation.resolved == False,
-        Conversation.assigned_agent != None
+        Conversation.assigned_agent != None,
+        Conversation.tenant_id == tid
     ).group_by(Conversation.assigned_agent).all()
     agent_chat_counts = {agent_name: count for agent_name, count in chat_counts}
 
+    # TenantSession applies row-level scoping to every ORM query in these
+    # helpers, so pass the session rather than duplicating tenant filters.
     today_hours = ds.hourly_for_day(db, start_of_today)
     yesterday_hours = ds.hourly_for_day(db, start_of_today - timedelta(days=1))
 
@@ -399,7 +466,7 @@ def dashboard_summary(
         Conversation.resolved == False,
         Conversation.handoff_active == True
     ), agent).all()
-    sla_policy = get_sla_policy(db)
+    sla_policy = get_sla_policy(db, tenant_id=tid)
     sla_list = []
     for c in open_convs:
         status = get_sla_status(c, sla_policy)
@@ -477,7 +544,8 @@ def get_customers(
 ):
     from sqlalchemy import func, case
     from app.services.mock_apis import MOCK_CUSTOMERS, MOCK_ORDERS
-    # Group by customer_email using SQL aggregations
+    tid = agent.tenant_id
+    # Group by customer_email using SQL aggregations strictly filtered by tenant
     query = db.query(
         Conversation.customer_email.label("email"),
         func.count(Conversation.id).label("total_tickets"),
@@ -487,11 +555,12 @@ def get_customers(
     ).outerjoin(
         CSATResponse, Conversation.id == CSATResponse.conversation_id
     ).filter(
-        Conversation.customer_email != None
+        Conversation.customer_email != None,
+        Conversation.tenant_id == tid
     ).group_by(
         Conversation.customer_email
     )
-    
+
     rows = query.all()
     
     # Dictionary of stats by email
@@ -510,7 +579,7 @@ def get_customers(
             "avg_csat": float(r.avg_csat) if r.avg_csat is not None else None
         }
 
-    # Fetch recent conversations grouped by customer email for instant drawer history
+    # Fetch recent conversations grouped by customer email for instant drawer history strictly for this tenant
     conv_rows = db.query(
         Conversation.customer_email,
         Conversation.session_id,
@@ -518,6 +587,8 @@ def get_customers(
         Conversation.resolved,
         Conversation.priority,
         Conversation.created_at
+    ).filter(
+        Conversation.tenant_id == tid
     ).order_by(Conversation.created_at.desc()).limit(150).all()
 
     convs_by_email = {}
@@ -536,7 +607,18 @@ def get_customers(
                 "created_at": cr.created_at.isoformat() if cr.created_at else None
             })
 
-    demo_mode = bool(USE_MOCK and not _STORE_DB)
+    store_db_active = _store_db_enabled()
+    seed_mock = (tid == "northbound-goods") and bool(USE_MOCK and not store_db_active)
+    demo_mode = bool(seed_mock)
+
+    tags_by_email: dict[str, list[str]] = {}
+    for ts in db.query(SystemSetting).filter(SystemSetting.key.like("cust_tags:%")).all():
+        try:
+            parsed = json.loads(ts.value)
+            if isinstance(parsed, list):
+                tags_by_email[ts.key[len("cust_tags:"):].lower()] = parsed
+        except (TypeError, ValueError):
+            continue
 
     def build_customer_record(email_str, mock_c=None, demo=False):
         """Facts only. Phone, plan, lifetime value and order count come from the store (or the
@@ -560,7 +642,7 @@ def get_customers(
         avg_csat = stats["avg_csat"] if stats else None
         last_active = stats["last_active"].isoformat() if stats and stats.get("last_active") else None
 
-        orders = [o for o in MOCK_ORDERS.values() if o.get("email", "").lower() == email_lower] if USE_MOCK and not _STORE_DB else []
+        orders = [o for o in MOCK_ORDERS.values() if o.get("email", "").lower() == email_lower] if (seed_mock) else []
         total_orders = mock_c.get("total_orders", len(orders) if orders else None)
 
         health_score, health_label = _customer_health(avg_csat, resolved_ratio)
@@ -576,7 +658,7 @@ def get_customers(
             "lifetime_value": mock_c.get("lifetime_value") or None,
             "total_orders": total_orders,
             "location": None,
-            "tags": list(mock_c.get("tags", [])),
+            "tags": tags_by_email.get(email_lower, list(mock_c.get("tags", []))),
             "total_tickets": total_tickets,
             "resolved_ratio": resolved_ratio,
             "avg_csat": avg_csat,
@@ -590,38 +672,64 @@ def get_customers(
     results = []
     seen_emails = set()
     
-    # 1. Seed with MOCK_CUSTOMERS
-    for cust in (_store_customers(db) if _STORE_DB else (MOCK_CUSTOMERS if USE_MOCK else [])):
-        em = cust.get("email", "").strip()
-        if not em or em.lower() in seen_emails:
-            continue
-        seen_emails.add(em.lower())
-        results.append(build_customer_record(em, cust, demo=demo_mode))
-        
-    # 2. Add emails from MOCK_ORDERS not in MOCK_CUSTOMERS
-    for order in (MOCK_ORDERS.values() if (USE_MOCK and not _STORE_DB) else []):
-        em = order.get("email", "").strip()
-        if not em or em.lower() in seen_emails:
-            continue
-        seen_emails.add(em.lower())
-        results.append(build_customer_record(em, demo=demo_mode))
-        
-    # 3. Add any customers from DB
+    # 1. Seed with MOCK_CUSTOMERS if northbound-goods
+    if seed_mock:
+        for cust in MOCK_CUSTOMERS:
+            em = cust.get("email", "").strip()
+            if not em or em.lower() in seen_emails:
+                continue
+            seen_emails.add(em.lower())
+            results.append(build_customer_record(em, cust, demo=demo_mode))
+
+        # 2. Add emails from MOCK_ORDERS not in MOCK_CUSTOMERS
+        for order in MOCK_ORDERS.values():
+            em = order.get("email", "").strip()
+            if not em or em.lower() in seen_emails:
+                continue
+            seen_emails.add(em.lower())
+            results.append(build_customer_record(em, demo=demo_mode))
+    elif store_db_active and tid in {"default", "wrennon", "northbound-goods"}:
+        for cust in _store_customers(db):
+            em = cust.get("email", "").strip()
+            if not em or em.lower() in seen_emails:
+                continue
+            seen_emails.add(em.lower())
+            results.append(build_customer_record(em, cust, demo=False))
+
+    # 3. Add any customers from DB for this tenant
     for r in rows:
         em = (r.email or "").strip()
         if not em or em.lower() in seen_emails or em.lower().startswith("mockuser"):
             continue
         seen_emails.add(em.lower())
         results.append(build_customer_record(em))
-        
+
     # Sort by total_tickets descending
     results.sort(key=lambda x: x["total_tickets"], reverse=True)
     
     return results
 
 
-CUSTOMER_TAGS_OVERRIDE: dict[str, list[str]] = {}
-CUSTOMER_NOTES_OVERRIDE: dict[str, list[dict]] = {}
+def _get_customer_meta_list(db: Session, prefix: str, email: str) -> list | None:
+    row = db.query(SystemSetting).filter_by(key=f"{prefix}:{email}").first()
+    if not row:
+        return None
+    try:
+        parsed = json.loads(row.value)
+        return parsed if isinstance(parsed, list) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _set_customer_meta_list(db: Session, prefix: str, email: str, items: list) -> None:
+    key = f"{prefix}:{email}"
+    row = db.query(SystemSetting).filter_by(key=key).first()
+    payload = json.dumps(items)
+    if row:
+        row.value = payload
+    else:
+        db.add(SystemSetting(key=key, value=payload))
+    db.commit()
 
 
 class CustomerTagsUpdate(BaseModel):
@@ -642,26 +750,29 @@ class CustomerNoteDelete(BaseModel):
 @router.patch("/agent/customers/tags")
 def update_customer_tags(
     payload: CustomerTagsUpdate,
+    db: Session = Depends(get_db),
     agent: Agent = Depends(get_current_agent),
 ):
     em = payload.email.strip().lower()
-    cleaned = [t.strip() for t in payload.tags if t.strip()]
-    CUSTOMER_TAGS_OVERRIDE[em] = cleaned
+    cleaned = [t.strip() for t in payload.tags if t.strip()][:20]
+    _set_customer_meta_list(db, "cust_tags", em, cleaned)
     return {"status": "ok", "email": em, "tags": cleaned}
 
 
 @router.get("/agent/customers/notes")
 def get_customer_notes(
     email: str = Query(..., min_length=3, max_length=254),
+    db: Session = Depends(get_db),
     agent: Agent = Depends(get_current_agent),
 ):
     em = email.strip().lower()
-    return {"status": "ok", "email": em, "notes": CUSTOMER_NOTES_OVERRIDE.get(em, [])}
+    return {"status": "ok", "email": em, "notes": _get_customer_meta_list(db, "cust_notes", em) or []}
 
 
 @router.post("/agent/customers/notes")
 def add_customer_note(
     payload: CustomerNoteCreate,
+    db: Session = Depends(get_db),
     agent: Agent = Depends(get_current_agent),
 ):
     em = payload.email.strip().lower()
@@ -675,21 +786,23 @@ def add_customer_note(
         "author": getattr(agent, "full_name", None) or agent.username,
         "created_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
     }
-    if em not in CUSTOMER_NOTES_OVERRIDE:
-        CUSTOMER_NOTES_OVERRIDE[em] = []
-    CUSTOMER_NOTES_OVERRIDE[em].insert(0, note)
-    return {"status": "ok", "email": em, "note": note, "notes": CUSTOMER_NOTES_OVERRIDE[em]}
+    notes = _get_customer_meta_list(db, "cust_notes", em) or []
+    notes.insert(0, note)
+    _set_customer_meta_list(db, "cust_notes", em, notes[:100])
+    return {"status": "ok", "email": em, "note": note, "notes": notes[:100]}
 
 
 @router.delete("/agent/customers/notes")
 def delete_customer_note(
     payload: CustomerNoteDelete,
+    db: Session = Depends(get_db),
     agent: Agent = Depends(get_current_agent),
 ):
     em = payload.email.strip().lower()
-    existing = CUSTOMER_NOTES_OVERRIDE.get(em, [])
-    CUSTOMER_NOTES_OVERRIDE[em] = [n for n in existing if n.get("id") != payload.id]
-    return {"status": "ok", "email": em, "notes": CUSTOMER_NOTES_OVERRIDE[em]}
+    existing = _get_customer_meta_list(db, "cust_notes", em) or []
+    updated = [n for n in existing if n.get("id") != payload.id]
+    _set_customer_meta_list(db, "cust_notes", em, updated)
+    return {"status": "ok", "email": em, "notes": updated}
 
 
 @router.get("/agent/customers/profile")
@@ -800,8 +913,8 @@ def get_customer_profile(
         "lifetime_value": ltv_val or None,
         "total_orders": tot_ord,
         "aov": aov,
-        "tags": CUSTOMER_TAGS_OVERRIDE.get(em, list(mock_c.get("tags", []))),
-        "notes": CUSTOMER_NOTES_OVERRIDE.get(em, []),
+        "tags": (_get_customer_meta_list(db, "cust_tags", em) if _get_customer_meta_list(db, "cust_tags", em) is not None else list(mock_c.get("tags", []))),
+        "notes": _get_customer_meta_list(db, "cust_notes", em) or [],
         "orders": orders,
         "preferred_payment": orders[0].get("payment_method") if orders else None,
         "preferred_shipping": orders[0].get("shipping_method") if orders else None,
@@ -834,7 +947,7 @@ def get_saved_views(
     db: Session = Depends(get_db),
     agent: Agent = Depends(get_current_agent)
 ):
-    views = db.query(SavedView).filter(SavedView.agent_username == agent.username).all()
+    views = db.query(SavedView).filter(SavedView.agent_username == agent.username, SavedView.tenant_id == agent.tenant_id).all()
     return [{"id": v.id, "name": v.name, "filter_json": v.filter_json, "agent_username": v.agent_username} for v in views]
 
 @router.post("/agent/saved-views")
@@ -844,6 +957,7 @@ def create_saved_view(
     agent: Agent = Depends(get_current_agent)
 ):
     view = SavedView(
+        tenant_id=agent.tenant_id,
         agent_username=agent.username,
         name=payload.name,
         filter_json=payload.filter_json
@@ -859,7 +973,7 @@ def delete_saved_view(
     db: Session = Depends(get_db),
     agent: Agent = Depends(get_current_agent)
 ):
-    view = db.query(SavedView).filter(SavedView.id == view_id, SavedView.agent_username == agent.username).first()
+    view = db.query(SavedView).filter(SavedView.id == view_id, SavedView.agent_username == agent.username, SavedView.tenant_id == agent.tenant_id).first()
     if not view:
         raise HTTPException(status_code=404, detail="View not found")
     db.delete(view)
@@ -898,7 +1012,7 @@ def needs_attention(
         .all()
     )
     sla_policy = get_sla_policy(db)
-    return [_conversation_summary(c, sla_policy) for c in conversations]
+    return [_conversation_summary(c, sla_policy, db) for c in conversations]
 
 
 @router.get("/agent/conversations/my-cases")
@@ -924,7 +1038,7 @@ def get_my_cases(
     sla_policy = get_sla_policy(db)
     results = []
     for c in convs:
-        summary = _conversation_summary(c, sla_policy)
+        summary = _conversation_summary(c, sla_policy, db)
         summary["is_mentioned"] = (c.handled_by != agent.username)
         results.append(summary)
         
@@ -949,7 +1063,7 @@ async def list_agents(
     db: Session = Depends(get_db),
     current_agent: Agent = Depends(get_current_agent)
 ) -> list[dict]:
-    agents = db.query(Agent).all()
+    agents = db.query(Agent).filter(Agent.tenant_id == current_agent.tenant_id).all()
     return [{"username": a.username, "full_name": a.full_name, "role": a.role} for a in agents]
 
 @router.get("/agent/conversations/active")
@@ -971,7 +1085,7 @@ def active_chats(
         .all()
     )
     sla_policy = get_sla_policy(db)
-    return [_conversation_summary(c, sla_policy) for c in conversations]
+    return [_conversation_summary(c, sla_policy, db) for c in conversations]
 
 
 @router.get("/agent/conversations")
@@ -993,7 +1107,7 @@ def all_conversations(
         .all()
     )
     sla_policy = get_sla_policy(db)
-    return [_conversation_summary(c, sla_policy) for c in conversations]
+    return [_conversation_summary(c, sla_policy, db) for c in conversations]
 
 
 @router.get("/agent/conversations/{session_id}")
@@ -1009,7 +1123,7 @@ def get_conversation(
     agent clicks it."""
     conversation = get_conversation_or_404(db, agent, session_id, options=(selectinload(Conversation.messages),))
     sla_policy = get_sla_policy(db)
-    summary = _conversation_summary(conversation, sla_policy)
+    summary = _conversation_summary(conversation, sla_policy, db)
     
     # Add merge info
     _add_merge_info_to_summary(summary, conversation, db)
@@ -1028,12 +1142,47 @@ def conversation_messages(
     conversation = get_conversation_or_404(db, agent, session_id)
     agent_roles = {a.username: a.role for a in db.query(Agent).all()}
     
+    seen_info = manager.get_seen(session_id) if not conversation.resolved else None
+
+    # Authoritative customer resolution
+    cust_email = conversation.customer_email or manager._customer_emails.get(session_id)
+    cust_name = None
+    if cust_email:
+        em_clean = cust_email.strip().lower()
+        try:
+            from app.services import store_service as svc
+            sc = svc.customer_by_email(db, em_clean)
+            if sc and getattr(sc, "name", None):
+                cust_name = sc.name
+        except Exception as exc:
+            logger.debug("Store customer name lookup failed (%s)", type(exc).__name__)
+        if not cust_name:
+            try:
+                from app.services.store_seed import person_for
+                p = person_for(em_clean)
+                if p and p.name:
+                    cust_name = p.name
+            except Exception as exc:
+                logger.debug("Seeded customer name lookup failed (%s)", type(exc).__name__)
+        if not cust_name:
+            user_part = em_clean.split("@")[0]
+            clean_part = re.sub(r'[\d_.-]+', ' ', user_part).strip()
+            if clean_part:
+                cust_name = " ".join(w.capitalize() for w in clean_part.split())
+    if not cust_name:
+        cust_name = "Guest Visitor"
+
     return {
+        "customer_name": cust_name,
+        "customer_email": cust_email,
+        "channel": getattr(conversation, "channel", "web"),
+        "short_id": getattr(conversation, "short_id", None) or (conversation.session_id[:8] if conversation.session_id else ""),
         "messages": [
             {
                 "id": m.id, 
                 "sender": m.sender, 
                 "content": resign_text(m.content), 
+                "channel": getattr(m, "channel", "web"),
                 "created_at": m.created_at.isoformat(), 
                 "author_username": m.author_username,
                 "author_role": agent_roles.get(m.author_username, "agent") if m.author_username else "agent",
@@ -1041,7 +1190,9 @@ def conversation_messages(
             }
             for m in conversation.messages
             if not (m.content and m.content.startswith("[SYSTEM_EVENT:"))
-        ]
+        ],
+        "seen_by": seen_info["username"] if seen_info else None,
+        "seen_at": seen_info["seen_at"] if seen_info else None,
     }
 
 
@@ -1097,7 +1248,7 @@ def update_ticket_properties(
     db.commit()
     db.refresh(conversation)
     sla_policy = get_sla_policy(db)
-    summary = _conversation_summary(conversation, sla_policy)
+    summary = _conversation_summary(conversation, sla_policy, db)
     
     # Add merge info
     _add_merge_info_to_summary(summary, conversation, db)
@@ -1315,6 +1466,8 @@ def _do_resolve_conversation(conversation: Conversation, agent_username: str, db
         conversation.resolved_at = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
         conversation.handoff_active = False
         conversation.handled_by = agent_username
+
+        manager.clear_seen(conversation.session_id)
         
         audit = AuditLog(
             actor_username=agent_username,
@@ -1322,6 +1475,12 @@ def _do_resolve_conversation(conversation: Conversation, agent_username: str, db
             target_username=conversation.session_id
         )
         db.add(audit)
+
+        try:
+            from app.services.automation_rules import run_automations
+            run_automations(db, conversation, "conversation_resolved")
+        except Exception as exc:
+            logger.warning("Resolution automation failed (%s)", type(exc).__name__)
         
         async def notify_resolved_immediate():
             await manager.send_to_customer(conversation.session_id, {"type": "resolved"})
@@ -1331,9 +1490,19 @@ def _do_resolve_conversation(conversation: Conversation, agent_username: str, db
                 "resolved_at": conversation.resolved_at.isoformat() if conversation.resolved_at else None,
                 "handled_by": agent_username,
             })
+            await manager.broadcast_to_agents({
+                "type": "seen_update",
+                "session_id": conversation.session_id,
+                "seen_by": None,
+                "seen_at": None,
+            })
 
         background_tasks.add_task(notify_resolved_immediate)
-        background_tasks.add_task(process_resolved_conversation_tasks, conversation.id)
+        from app.services.background_jobs import enqueue
+        enqueue(
+            db, "qa_resolved_conversation", {"conversation_id": conversation.id},
+            f"qa-resolved:{conversation.id}", tenant_id=conversation.tenant_id,
+        )
 
 def _do_update_ticket_properties(conversation: Conversation, agent_username: str, db: Session, priority: str | None = None, tags: list[str] | None = None, assigned_agent: str | None = None) -> list[str]:
     changes = []
@@ -1427,7 +1596,7 @@ def get_canned_responses(
     db: Session = Depends(get_db),
     agent: Agent = Depends(get_current_agent)
 ) -> list[dict]:
-    responses = db.query(CannedResponse).order_by(CannedResponse.shortcut).all()
+    responses = db.query(CannedResponse).filter(CannedResponse.tenant_id == agent.tenant_id).order_by(CannedResponse.shortcut).all()
     return [{"id": r.id, "shortcut": r.shortcut, "title": r.title, "body": r.body} for r in responses]
 
 @router.post("/agent/canned-responses")
@@ -1441,11 +1610,12 @@ def create_canned_response(
     if not payload.shortcut.startswith("/"):
         raise HTTPException(status_code=400, detail="Shortcut must start with /")
         
-    existing = db.query(CannedResponse).filter_by(shortcut=payload.shortcut).first()
+    existing = db.query(CannedResponse).filter_by(shortcut=payload.shortcut, tenant_id=agent.tenant_id).first()
     if existing:
         raise HTTPException(status_code=400, detail="Shortcut already exists")
         
     new_resp = CannedResponse(
+        tenant_id=agent.tenant_id,
         shortcut=payload.shortcut,
         title=payload.title,
         body=payload.body,
@@ -1453,7 +1623,7 @@ def create_canned_response(
     )
     db.add(new_resp)
     
-    audit = AuditLog(actor_username=agent.username, action="create_canned_response", target_username=payload.shortcut)
+    audit = AuditLog(tenant_id=agent.tenant_id, actor_username=agent.username, action="create_canned_response", target_username=payload.shortcut)
     db.add(audit)
     db.commit()
     
@@ -1471,11 +1641,15 @@ def update_canned_response(
     if not payload.shortcut.startswith("/"):
         raise HTTPException(status_code=400, detail="Shortcut must start with /")
         
-    resp = db.query(CannedResponse).filter_by(id=response_id).first()
+    resp = db.query(CannedResponse).filter_by(id=response_id, tenant_id=agent.tenant_id).first()
     if not resp:
         raise HTTPException(status_code=404, detail="Not found")
         
-    existing = db.query(CannedResponse).filter(CannedResponse.shortcut == payload.shortcut, CannedResponse.id != response_id).first()
+    existing = db.query(CannedResponse).filter(
+        CannedResponse.shortcut == payload.shortcut,
+        CannedResponse.id != response_id,
+        CannedResponse.tenant_id == agent.tenant_id
+    ).first()
     if existing:
         raise HTTPException(status_code=400, detail="Shortcut already exists")
         
@@ -1483,7 +1657,7 @@ def update_canned_response(
     resp.title = payload.title
     resp.body = payload.body
     
-    audit = AuditLog(actor_username=agent.username, action="update_canned_response", target_username=payload.shortcut)
+    audit = AuditLog(tenant_id=agent.tenant_id, actor_username=agent.username, action="update_canned_response", target_username=payload.shortcut)
     db.add(audit)
     db.commit()
     
@@ -1498,19 +1672,22 @@ def delete_canned_response(
     if not agent.has_permission("manage_canned_responses"):
         raise HTTPException(status_code=403, detail="Not authorized")
         
-    resp = db.query(CannedResponse).filter_by(id=response_id).first()
+    resp = db.query(CannedResponse).filter_by(id=response_id, tenant_id=agent.tenant_id).first()
     if not resp:
         raise HTTPException(status_code=404, detail="Not found")
         
-    audit = AuditLog(actor_username=agent.username, action="delete_canned_response", target_username=resp.shortcut)
+    audit = AuditLog(tenant_id=agent.tenant_id, actor_username=agent.username, action="delete_canned_response", target_username=resp.shortcut)
     db.add(audit)
     db.delete(resp)
     db.commit()
     
     return {"status": "deleted"}
 
-def get_sla_policy(db: Session) -> dict:
-    setting = db.query(SystemSetting).filter(SystemSetting.key == "sla_policy").first()
+def get_sla_policy(db: Session, tenant_id: str | None = None) -> dict:
+    q = db.query(SystemSetting).filter(SystemSetting.key == "sla_policy")
+    if tenant_id:
+        q = q.filter(SystemSetting.tenant_id == tenant_id)
+    setting = q.first()
     if setting:
         import json
         try:
@@ -1526,19 +1703,10 @@ def get_sla_status(c: Conversation, sla_policy: dict) -> str:
     import datetime
     
     target_time = c.created_at
-    customer_waiting = True
-    
     if hasattr(c, "messages") and c.messages:
-        for msg in reversed(c.messages):
-            if msg.sender == "agent":
-                customer_waiting = False
-                break
-            if msg.sender == "human":
-                target_time = msg.created_at
-                break
-                
-    if not customer_waiting:
-        return "ok"
+        first_human = next((m for m in c.messages if m.sender in ("human", "user")), None)
+        if first_human:
+            target_time = first_human.created_at
 
     if target_time.tzinfo is None:
         target_utc = target_time.replace(tzinfo=datetime.timezone.utc)
@@ -1616,7 +1784,7 @@ def _calculate_customer_wait(c: Conversation) -> tuple[bool, str | None, int]:
 
     return True, target_utc.isoformat(), wait_mins
 
-def _conversation_summary(c: Conversation, sla_policy: dict = None) -> dict:
+def _conversation_summary(c: Conversation, sla_policy: dict = None, db: Session | None = None) -> dict:
     visible_msgs = [m for m in c.messages if not (m.content and m.content.startswith("[SYSTEM_EVENT:"))] if c.messages else []
     last_msg_obj = visible_msgs[-1] if visible_msgs else None
     last_message = last_msg_obj.content if last_msg_obj else None
@@ -1631,43 +1799,146 @@ def _conversation_summary(c: Conversation, sla_policy: dict = None) -> dict:
     customer_name = None
     email_to_use = c.customer_email
 
+    if not email_to_use and c.session_id:
+        email_to_use = manager._customer_emails.get(c.session_id)
+
     if not email_to_use and c.messages:
-        # 1. Scan for explicit Order ID first
+        # 1. Scan for explicit Order ID across all messages (human or bot)
         for msg in reversed(c.messages):
-            if msg.sender == "human":
-                order_match = re.search(r'(?:order\s*[#:]?\s*|#)(\d{4,})', msg.content, re.IGNORECASE)
-                if order_match:
-                    order = get_order_status(order_match.group(1))
-                    if order and "email" in order:
-                        email_to_use = order["email"]
+            order_match = re.search(r'(?:order\s*[#:]?\s*|#)(\d{4,})', msg.content or "", re.IGNORECASE)
+            if order_match:
+                ord_id = order_match.group(1)
+                try:
+                    from app.services import store_service as svc
+                    st_ord = svc.get_order(db, ord_id) if db is not None else None
+                    if st_ord and st_ord.email:
+                        email_to_use = st_ord.email
+                        if getattr(st_ord, "customer_name", None):
+                            customer_name = st_ord.customer_name
                         break
+                except Exception as exc:
+                    logger.debug("Store order lookup failed (%s)", type(exc).__name__)
+                order = get_order_status(ord_id)
+                if order and "email" in order:
+                    email_to_use = order["email"]
+                    break
                         
         # 2. Check for explicit email if no order found
         if not email_to_use:
             for msg in reversed(c.messages):
-                if msg.sender == "human":
-                    email_match = re.search(r'[\w.+-]+@[\w-]+\.[\w.]+', msg.content)
-                    if email_match:
-                        email_to_use = email_match.group(0)
-                        break
+                email_match = re.search(r'[\w.+-]+@[\w-]+\.[\w.]+', msg.content or "")
+                if email_match:
+                    email_to_use = email_match.group(0)
+                    break
 
         # 3. Check for last_order_id stored on the conversation state
         if not email_to_use and c.last_order_id:
-            order = get_order_status(c.last_order_id)
-            if order and "email" in order:
-                email_to_use = order["email"]
+            try:
+                from app.services import store_service as svc
+                st_ord = svc.get_order(db, str(c.last_order_id)) if db is not None else None
+                if st_ord and st_ord.email:
+                    email_to_use = st_ord.email
+                    if getattr(st_ord, "customer_name", None):
+                        customer_name = st_ord.customer_name
+            except Exception as exc:
+                logger.debug("Store last_order lookup failed (%s)", type(exc).__name__)
+            if not email_to_use:
+                order = get_order_status(str(c.last_order_id))
+                if order and "email" in order:
+                    email_to_use = order["email"]
 
-    if email_to_use:
-        cust = get_customer_info(email=email_to_use)
-        if cust:
-            customer_name = cust.get("name")
+    if email_to_use and not customer_name:
+        em_clean = email_to_use.strip().lower()
+        # Priority A: Check store_customers table in DB
+        try:
+            from app.services import store_service as svc
+            sc = svc.customer_by_email(db, em_clean) if db is not None else None
+            if sc and getattr(sc, "name", None):
+                customer_name = sc.name
+        except Exception as exc:
+            logger.debug("Store customer lookup failed (%s)", type(exc).__name__)
+
+        # Priority B: Check store_seed person_for
+        if not customer_name:
+            try:
+                from app.services.store_seed import person_for
+                person = person_for(em_clean)
+                if person and person.name:
+                    customer_name = person.name
+            except Exception as exc:
+                logger.debug("Seeded customer lookup failed (%s)", type(exc).__name__)
+
+        # Priority C: Check get_customer_info
+        if not customer_name:
+            cust = get_customer_info(email=em_clean)
+            if cust and cust.get("name"):
+                customer_name = cust.get("name")
+
+        # Priority D: Check orders_for_email
+        if not customer_name:
+            try:
+                from app.services import store_service as svc
+                orders_list = svc.orders_for_email(db, em_clean) if db is not None else []
+                if orders_list and getattr(orders_list[0], "customer_name", None):
+                    customer_name = orders_list[0].customer_name
+            except Exception as exc:
+                logger.debug("Store orders_for_email lookup failed (%s)", type(exc).__name__)
+
+        # Priority E: Clean human name from email username
+        if not customer_name:
+            user_part = em_clean.split("@")[0]
+            clean_part = re.sub(r'[\d_.-]+', ' ', user_part).strip()
+            if clean_part:
+                customer_name = " ".join(w.capitalize() for w in clean_part.split())
+
+    if not customer_name:
+        customer_name = "Guest Visitor"
 
     cust_waiting, waiting_since, wait_mins = _calculate_customer_wait(c)
+    if not c.resolved and not waiting_since and c.created_at:
+        chat_start = c.created_at
+        if visible_msgs:
+            first_human = next((m for m in visible_msgs if m.sender in ("human", "user")), None)
+            if first_human:
+                chat_start = first_human.created_at
+        if chat_start.tzinfo is None:
+            chat_start_utc = chat_start.replace(tzinfo=datetime.timezone.utc)
+        else:
+            chat_start_utc = chat_start.astimezone(datetime.timezone.utc)
+        waiting_since = chat_start_utc.isoformat()
+        diff_sec = max(0.0, (datetime.datetime.now(datetime.timezone.utc) - chat_start_utc).total_seconds())
+        wait_mins = int(diff_sec // 60)
+        cust_waiting = True
+
+    seen_info = manager.get_seen(c.session_id) if not c.resolved else None
+
+    # Calculate unread customer messages (only messages sent by customer since the last staff/agent reply)
+    unread_count = 0
+    if not c.resolved and visible_msgs:
+        last_agent_idx = -1
+        last_ai_idx = -1
+        for idx in range(len(visible_msgs) - 1, -1, -1):
+            s = visible_msgs[idx].sender
+            if s == "agent" and last_agent_idx == -1:
+                last_agent_idx = idx
+            elif s in ("ai", "bot") and last_ai_idx == -1:
+                last_ai_idx = idx
+
+        if c.handoff_active or c.handled_by:
+            boundary_idx = last_agent_idx
+        else:
+            boundary_idx = max(last_agent_idx, last_ai_idx)
+
+        start_idx = boundary_idx + 1 if boundary_idx != -1 else 0
+        for idx in range(start_idx, len(visible_msgs)):
+            if visible_msgs[idx].sender in ("human", "user"):
+                unread_count += 1
 
     return {
         "session_id": c.session_id,
         "short_id": getattr(c, "short_id", "CUST-XXXX"),
         "customer_email": email_to_use,
+        "channel": getattr(c, "channel", "web"),
         "customer_name": customer_name,
         "handoff_active": c.handoff_active,
         "resolved": c.resolved,
@@ -1689,6 +1960,9 @@ def _conversation_summary(c: Conversation, sla_policy: dict = None) -> dict:
         "customer_waiting": cust_waiting,
         "waiting_since": waiting_since,
         "wait_time_minutes": wait_mins,
+        "unread_count": unread_count,
+        "seen_by": seen_info["username"] if seen_info else None,
+        "seen_at": seen_info["seen_at"] if seen_info else None,
     }
 
 

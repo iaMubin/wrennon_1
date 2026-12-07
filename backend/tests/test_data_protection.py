@@ -17,7 +17,7 @@ from app.services.retention import purge_resolved_conversations
 
 client = TestClient(app)
 BASE = dict(groq_api_key="t", cohere_api_key="t", pinecone_api_key="t", pinecone_host="t", _env_file=None, agent_password_hash="h")
-PROD = dict(app_env="production", jwt_secret_key="x" * 40, redis_url="redis://localhost:6379", cors_allowed_origins="https://e.com")
+PROD = dict(app_env="production", jwt_secret_key="x" * 40, redis_url="redis://localhost:6379", cors_allowed_origins="https://e.com", tenant_secrets_key=Fernet.generate_key().decode())
 
 
 @pytest.fixture

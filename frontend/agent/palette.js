@@ -54,6 +54,12 @@
     [['system', 'Match system'], ['light-chrome-grey', 'Chrome Grey (light)'], ['light-viridian', 'Viridian (light)'], ['light-mono', 'Soft Mono (light)'],
      ['dark-chrome-grey', 'Chrome Grey (dark)'], ['dark-viridian', 'Viridian (dark)'], ['dark-matte', 'Matte Black (dark)']]
       .forEach(([v, label]) => cmds.push({ group: 'Appearance', title: `Theme: ${label}`, hint: '', run: () => setTheme(v) }));
+    if (typeof window.openSettingsModal === 'function') {
+      cmds.push({ group: 'Workspace', title: 'Open Workspace Settings', hint: `${MOD} ,`, run: () => window.openSettingsModal('appearance') });
+      cmds.push({ group: 'Workspace', title: 'Account, Presence & 2FA Settings', hint: '', run: () => window.openSettingsModal('account') });
+      cmds.push({ group: 'Workspace', title: 'Developer & API Keys', hint: '', run: () => window.openSettingsModal('api-keys') });
+    }
+    cmds.push({ group: 'Inbox', title: 'Toggle bulk multi-select', hint: '', run: () => { go('conversations'); const sb = $('#sidebar'); if (sb) sb.classList.toggle('bulk-mode-active'); } });
     cmds.push({ group: 'Help', title: 'Keyboard shortcuts', hint: '?', run: () => openHelp() });
     if (typeof window.logout === 'function') cmds.push({ group: 'Account', title: 'Sign out', hint: '', run: () => window.logout() });
     return cmds;

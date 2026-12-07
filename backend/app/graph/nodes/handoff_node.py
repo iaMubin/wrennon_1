@@ -32,19 +32,25 @@ async def handoff_node(state: ConversationState) -> ConversationState:
     existing_ticket_id = state.get("existing_ticket_id")
     tenant_crm = crm if state.get("tenant_id", "default") == "default" else get_crm_provider(state.get("tenant_id"))
 
-    if existing_ticket_id:
-        ticket = tenant_crm.reopen_support_ticket(
-            ticket_id=existing_ticket_id,
-            conversation_summary=conversation_summary,
-        )
-    else:
-        ticket = tenant_crm.create_support_ticket(
-            customer_email=state.get("customer_email") or "unknown@customer",
-            conversation_summary=conversation_summary,
-            order_id=state.get("order_id"),
-        )
-
-    state["handoff_ticket_id"] = ticket["ticket_id"]
+    try:
+        if existing_ticket_id:
+            ticket = tenant_crm.reopen_support_ticket(
+                ticket_id=existing_ticket_id,
+                conversation_summary=conversation_summary,
+            )
+        else:
+            ticket = tenant_crm.create_support_ticket(
+                customer_email=state.get("customer_email") or "unknown@customer",
+                conversation_summary=conversation_summary,
+                order_id=state.get("order_id"),
+            )
+        state["handoff_ticket_id"] = ticket.get("ticket_id")
+    except Exception as exc:
+        # Internal dashboard handoff remains usable when Zendesk is down; never
+        # pretend a ticket was created or expose provider payloads in the chat.
+        from app.logger import logger
+        logger.error("CRM handoff failed: %s", type(exc).__name__)
+        state["handoff_ticket_id"] = None
     state["handoff_summary"] = conversation_summary
     state["conversation_mode"] = "pending_human"
 

@@ -156,7 +156,8 @@ def test_analytics_endpoint_has_no_invented_content(seeded):
         blob = json.dumps(data)
         for needle in FABRICATED:
             assert needle not in blob, (rng, needle)
-        assert data["channel_breakdown"] == []                 # no channel is recorded, so none is shown
+        assert all(item["channel"] in {"web", "email", "whatsapp", "instagram", "facebook"}
+                   and item["count"] >= 1 for item in data["channel_breakdown"])
         assert len(data["csat_distribution"]) == 5
         assert len(data["hourly_volume"]) == len(data["volume_labels"]) == len(data["resolved_volume"]) > 0
         assert data["csat_distribution"] != [3, 6, 18, 84, 312]
@@ -245,4 +246,7 @@ def test_customer_profile_respects_what_the_agent_may_see(seeded):
 
 
 def test_customer_profile_requires_login():
+    # TestClient reuses cookies across calls in this module. Clear the cookie so
+    # this case actually exercises the unauthenticated path.
+    client.cookies.clear()
     assert client.get("/api/agent/customers/profile", params={"email": "a@example.com"}).status_code in (401, 403)

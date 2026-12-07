@@ -25,11 +25,16 @@ def build_safe_transcript(messages) -> str:
 
 async def process_resolved_conversation_tasks(conversation_id: str):
     """Entry point for FastAPI BackgroundTasks when a conversation is resolved."""
+    from app.db.tenancy import bind_session, current_tenant
+
     db = SessionLocal()
+    token = None
     try:
-        conv = db.query(Conversation).filter(Conversation.id == conversation_id).first()
+        conv = db.query(Conversation).execution_options(skip_tenant_filter=True).filter(Conversation.id == conversation_id).first()
         if not conv:
             return
+        token = current_tenant.set(conv.tenant_id)
+        bind_session(db, conv.tenant_id)
 
         messages = conv.messages
         if not messages:
@@ -46,7 +51,10 @@ async def process_resolved_conversation_tasks(conversation_id: str):
 
     except Exception as e:
         logger.error(f"Failed to process background tasks for conv {conversation_id}: {e}")
+        raise
     finally:
+        if token is not None:
+            current_tenant.reset(token)
         db.close()
 
 
@@ -72,7 +80,7 @@ async def _generate_scorecard(conversation_id: str, transcript: str, db):
     ]
 
     try:
-        res = await _safe_llm_call(prompt, is_json=True, max_tokens=300)
+        res = await _safe_llm_call(prompt, is_json=True, max_tokens=1000, purpose="quality_scorecard")
         data = json.loads(res)
         scorecard = AnalyticsScorecard(
             conversation_id=conversation_id,
@@ -86,9 +94,15 @@ async def _generate_scorecard(conversation_id: str, transcript: str, db):
         db.commit()
     except Exception as e:
         logger.error(f"Failed to generate scorecard: {e}")
+        db.rollback()
+        raise
 
 
 async def _detect_knowledge_gap(conversation_id: str, transcript: str, db):
+    existing = db.query(KnowledgeGap).filter_by(conversation_id=conversation_id).first()
+    if existing:
+        return
+
     prompt = [
         {"role": "system", "content": (
             "You analyze human agent transcripts to find Knowledge Base gaps. "
@@ -104,7 +118,7 @@ async def _detect_knowledge_gap(conversation_id: str, transcript: str, db):
     ]
 
     try:
-        res = await _safe_llm_call(prompt, is_json=True, max_tokens=500)
+        res = await _safe_llm_call(prompt, is_json=True, max_tokens=1200, purpose="knowledge_gap")
         data = json.loads(res)
         if data.get("has_gap") and data.get("draft_article"):
             gap = KnowledgeGap(
@@ -116,3 +130,5 @@ async def _detect_knowledge_gap(conversation_id: str, transcript: str, db):
             db.commit()
     except Exception as e:
         logger.error(f"Failed to detect KB gap: {e}")
+        db.rollback()
+        raise

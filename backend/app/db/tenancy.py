@@ -26,9 +26,23 @@ from sqlalchemy import event
 from sqlalchemy.orm import Session, with_loader_criteria
 
 DEFAULT_TENANT_ID = "default"
+LEGACY_SINGLE_MERCHANT_TENANT_IDS = frozenset({DEFAULT_TENANT_ID, "wrennon"})
 
 current_tenant: ContextVar[str | None] = ContextVar("current_tenant", default=None)
 TENANT_MODELS: list[type] = []   # filled by app.db.models
+
+
+def tenant_allowed_for_install(tenant_id: str | None) -> bool:
+    """Production single-merchant deployments accept only the canonical id and its legacy alias."""
+    from app.config import settings
+    return not settings.enforce_single_merchant or tenant_id in LEGACY_SINGLE_MERCHANT_TENANT_IDS
+
+
+def canonical_tenant_id(tenant_id: str | None) -> str:
+    """Normalize the old Wrennon tenant ID to the permanent single-merchant ID."""
+    if tenant_id == "wrennon":
+        return DEFAULT_TENANT_ID
+    return tenant_id or DEFAULT_TENANT_ID
 
 
 class TenantSession(Session):

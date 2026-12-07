@@ -112,22 +112,26 @@ def upload_agent_dp(
 ):
     # Sync def on purpose: FastAPI runs it in a threadpool, so the blocking
     # file write below does not stall the event loop.
+    from app.services import uploads
+
     ext = os.path.splitext(file.filename or "")[1].lower()
     if ext not in ALLOWED_DP_EXTENSIONS:
         raise HTTPException(status_code=400, detail="Only png, jpg, jpeg, webp or gif images are allowed")
 
-    upload_dir = os.path.join("app", "static", "agent", "images", "uploads")
+    data = file.file.read(MAX_DP_BYTES + 1)
+    if len(data) > MAX_DP_BYTES:
+        raise HTTPException(status_code=413, detail="Image must be 2 MB or smaller")
+    if not uploads.content_matches_extension(ext, data):
+        raise HTTPException(status_code=415, detail="File contents do not match the image extension")
+
+    upload_dir = os.path.join(uploads.UPLOAD_DIR, "agent_dps")
     os.makedirs(upload_dir, exist_ok=True)
 
     new_filename = f"{uuid.uuid4().hex}{ext}"
     file_path = os.path.join(upload_dir, new_filename)
-
-    data = file.file.read(MAX_DP_BYTES + 1)
-    if len(data) > MAX_DP_BYTES:
-        raise HTTPException(status_code=413, detail="Image must be 2 MB or smaller")
     with open(file_path, "wb") as buffer:
         buffer.write(data)
-        
+
     dp_url = f"/agent/images/uploads/{new_filename}"
     return {"status": "success", "dp_url": dp_url}
 

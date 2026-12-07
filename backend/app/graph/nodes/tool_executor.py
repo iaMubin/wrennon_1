@@ -20,6 +20,26 @@ import time
 
 
 _EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_US_FULL_ADDR_RE = re.compile(
+    r"(?<!#)\b\d{1,5}\s+(?:(?:(?!\b(?:to|at|for|from|is|was|order)\b)[A-Za-z0-9'.#-]+)\s+){1,4}"
+    r"(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Drive|Dr|Lane|Ln|Court|Ct|Way|Circle|Cir)\b"
+    r"(?:\s*,\s*[A-Za-z .'-]{2,40}(?:,\s*|\s+)[A-Za-z]{2}\s+\d{5}(?:-\d{4})?)?",
+    re.IGNORECASE,
+)
+
+
+def _extract_claimed_addresses(messages) -> list[str]:
+    """Extract raw street addresses typed by the customer before PII masking."""
+    found: list[str] = []
+    for m in messages:
+        if getattr(m, "type", "") != "human":
+            continue
+        raw = str(m.content or "")
+        for match in _US_FULL_ADDR_RE.finditer(raw):
+            cand = match.group(0).strip(" ,.")
+            if cand and cand not in found:
+                found.append(cand)
+    return found
 
 
 async def tool_executor_node(state: ConversationState) -> ConversationState:
@@ -42,6 +62,7 @@ async def tool_executor_node(state: ConversationState) -> ConversationState:
     _logged_in = state.get("customer_email")
     if _logged_in and _logged_in.lower() not in [c.lower() for c in claimed_emails]:
         claimed_emails.append(_logged_in)
+    claimed_addresses = _extract_claimed_addresses(state.get("messages", []))
     for tool_call in planned_tools:
         tool_name = tool_call.get("name")
         # Strip any LLM-supplied private "_" args, then add the trusted ones.
@@ -59,22 +80,39 @@ async def tool_executor_node(state: ConversationState) -> ConversationState:
                 result = str(await TOOL_EXECUTORS[tool_name]({
                     **tool_args,
                     "_claimed_emails": claimed_emails,
+                    "_claimed_addresses": claimed_addresses,
                     "_customer_email": state.get("customer_email"),
                     "_session_id": state.get("session_id", ""),
                     "_client_ip": state.get("client_ip", ""),
                     "_tenant_id": state.get("tenant_id", "default"),
                 }))
                 if len(result) > 1500:
+                    from app.config import settings
                     from app.services.llm import _safe_llm_call
                     summary_prompt = f"Summarize this tool output concisely, focusing on key facts and policy details. Do not omit important data. \n\nOutput:\n{result}"
-                    result = await _safe_llm_call([{"role": "user", "content": summary_prompt}], temperature=0.1, max_tokens=300, model_override="openai/gpt-oss-120b")
+                    result = await _safe_llm_call([{"role": "user", "content": summary_prompt}], temperature=0.1, max_tokens=800, model_override=settings.llm_primary_model)
                 gathered_context.append(f"Result from {tool_name}:\n{result}")
             except Exception as e:
                 logger.error(f"Error executing {tool_name}: {e}")
                 gathered_context.append(f"Failed to execute {tool_name}: {e}")
             tool_call_history.append(signature)
         else:
-            logger.warning(f"Unknown tool requested: {tool_name}")
+            from app.services.ai_custom_tools import execute_custom_ai_tool
+
+            try:
+                found, custom_result, _req_conf = await execute_custom_ai_tool(
+                    state.get("tenant_id") or "default",
+                    str(tool_name or ""),
+                    tool_args,
+                )
+            except Exception as e:
+                logger.error("Error executing custom tool %s: %s", tool_name, e)
+                found, custom_result = True, f"Failed to execute {tool_name}: {e}"
+            if found:
+                gathered_context.append(f"Result from {tool_name}:\n{custom_result}")
+                tool_call_history.append(signature)
+            else:
+                logger.warning(f"Unknown tool requested: {tool_name}")
 
     state["gathered_context"] = gathered_context
     state["tool_call_history"] = tool_call_history

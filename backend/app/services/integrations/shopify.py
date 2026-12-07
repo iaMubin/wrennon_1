@@ -224,3 +224,65 @@ class ShopifyProvider(EcommerceProvider):
 
     def track_purchase(self, product_id: str) -> Dict[str, Any]:
         return {}
+
+    # ---- Agent-initiated 1-Click E-Commerce Actions (GraphQL mutations) ---
+    def _lookup_order_gid(self, order_id: str) -> Optional[str]:
+        number = _clean_term(str(order_id)).lstrip("#")
+        if not number:
+            return None
+        data = self._graphql("query($q: String!) { orders(first: 1, query: $q) { nodes { id name } } }", {"q": f"name:#{number}"})
+        nodes = ((data or {}).get("orders") or {}).get("nodes") or []
+        return nodes[0].get("id") if nodes else None
+
+    def agent_cancel_order(self, order_id: str, reason: str = "CUSTOMER", restock: bool = True) -> Dict[str, Any]:
+        gid = self._lookup_order_gid(order_id)
+        if not gid:
+            return {"ok": False, "error": f"Order #{order_id} not found in Shopify"}
+        data = self._graphql(
+            "mutation($id: ID!, $reason: OrderCancelReason!, $restock: Boolean!, $notify: Boolean!) { "
+            "orderCancel(orderId: $id, reason: $reason, restock: $restock, notifyCustomer: $notify, refund: true) { "
+            "job { id done } orderCancelUserErrors { field message } userErrors { field message } } }",
+            {"id": gid, "reason": reason, "restock": bool(restock), "notify": True},
+        )
+        res = (data or {}).get("orderCancel") or {}
+        errs = res.get("orderCancelUserErrors") or res.get("userErrors") or []
+        if not data or errs:
+            return {"ok": False, "error": errs[0].get("message") if errs else "Shopify orderCancel failed"}
+        return {"ok": True, "order_id": str(order_id).lstrip("#"), "status": "cancelled", "job": res.get("job")}
+
+    def agent_refund_order(self, order_id: str, amount: float, note: str = "Support refund") -> Dict[str, Any]:
+        gid = self._lookup_order_gid(order_id)
+        if not gid:
+            return {"ok": False, "error": f"Order #{order_id} not found in Shopify"}
+        data = self._graphql(
+            "mutation($input: RefundInput!) { refundCreate(input: $input) { "
+            "refund { id createdAt } userErrors { field message } } }",
+            {"input": {"orderId": gid, "note": note[:255], "notify": True}},
+        )
+        res = (data or {}).get("refundCreate") or {}
+        errs = res.get("userErrors") or []
+        if not data or errs:
+            return {"ok": False, "error": errs[0].get("message") if errs else "Shopify refundCreate failed"}
+        return {"ok": True, "order_id": str(order_id).lstrip("#"), "status": "refunded", "amount": float(amount), "refund": res.get("refund")}
+
+    def agent_create_discount_code(self, code: str, percent_off: float = 10.0) -> Dict[str, Any]:
+        pct = max(0.01, min(1.0, float(percent_off) / 100.0))
+        data = self._graphql(
+            "mutation($basicCodeDiscount: DiscountCodeBasicInput!) { discountCodeBasicCreate(basicCodeDiscount: $basicCodeDiscount) { "
+            "codeDiscountNode { id } userErrors { field message } } }",
+            {
+                "basicCodeDiscount": {
+                    "title": f"Support {code}",
+                    "code": code.upper()[:32],
+                    "startsAt": "2025-01-01T00:00:00Z",
+                    "customerSelection": {"all": True},
+                    "customerGets": {"value": {"percentage": pct}, "items": {"all": True}},
+                    "usageLimit": 1,
+                }
+            },
+        )
+        res = (data or {}).get("discountCodeBasicCreate") or {}
+        errs = res.get("userErrors") or []
+        if not data or errs:
+            return {"ok": False, "error": errs[0].get("message") if errs else "Shopify discountCodeBasicCreate failed"}
+        return {"ok": True, "code": code.upper()[:32], "percent_off": percent_off, "discount_node": res.get("codeDiscountNode")}

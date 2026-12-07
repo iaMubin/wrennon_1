@@ -147,7 +147,8 @@
 
   function syncPanelVisibility() {
     const hasInfo = hasCustomerInfo();
-    applyVisibility(hasInfo);
+    const allowAutoOpen = window.innerWidth > 1180;
+    applyVisibility(hasInfo && allowAutoOpen);
     const b = toggleBtn();
     if (b) {
       if (hasInfo) {
@@ -288,6 +289,23 @@
   window.prefetchCustomerProfile = (email) => {
     if (email && !fresh(email.toLowerCase())) loadProfile(email);
   };
+
+  function loadCrmTimeline(email) {
+    if (!email || typeof authedFetch !== 'function') return;
+    authedFetch(`/crm/contacts?q=${encodeURIComponent(email.trim())}&limit=1`)
+      .then((res) => {
+        const contact = (res && res.items && res.items[0]) || null;
+        if (!contact || !contact.id) return null;
+        return authedFetch(`/crm/contacts/${encodeURIComponent(contact.id)}/timeline`);
+      })
+      .then((tl) => {
+        if (tl && Array.isArray(tl.timeline)) {
+          state.crmTimeline = tl.timeline;
+          render();
+        }
+      })
+      .catch(() => {});
+  }
 
   // ── Formatters ──────────────────────────────────────────────────────────
   function ago(iso) {
@@ -612,6 +630,11 @@
                 ${activeOrderInvoice ? `<a href="${esc(activeOrderInvoice)}" target="_blank" rel="noopener" class="cp-btn-ghost">${ICONS.external} Invoice</a>` : ''}
               </div>
             ` : ''}
+            <div class="cp-order-actions" style="margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line);">
+              <button type="button" class="cp-btn-ghost" data-cp="store-action" data-order-action="cancel" data-order-id="${esc(activeOrderId)}">Cancel Order</button>
+              <button type="button" class="cp-btn-ghost" data-cp="store-action" data-order-action="refund" data-order-id="${esc(activeOrderId)}" data-amount="${esc(String(activeOrderTotal || '25').replace(/[^0-9.]/g, '') || '25')}">Refund</button>
+              <button type="button" class="cp-btn-ghost" data-cp="store-action" data-order-action="discount" data-order-id="${esc(activeOrderId)}">10% Code</button>
+            </div>
           </div>
         ` : `
           <div class="cp-empty-state cp-empty-state--compact">
@@ -729,6 +752,31 @@
           </div>
         </div>
       ` : ''}
+
+      <!-- 5. Unified CRM Timeline & Quick Translation -->
+      <div class="cp-section cp-section--crm-sync">
+        <div class="cp-sec-head">
+          <div class="cp-sec-title">
+            ${ICONS.clock}
+            <span>CRM Timeline &amp; Translate</span>
+          </div>
+          <button type="button" class="cp-link-btn" data-cp="translate-latest">Translate Last Msg</button>
+        </div>
+        ${state.lastTranslation ? `<div class="crm-muted" style="margin-bottom:8px; padding:6px 8px; border-radius:6px; background:color-mix(in srgb, var(--accent) 10%, transparent);"><strong>EN Translation:</strong> ${esc(state.lastTranslation)}</div>` : ''}
+        ${
+          state.crmTimeline && state.crmTimeline.length
+            ? `<div class="cp-mini-orders-list">${state.crmTimeline.slice(0, 5).map(ev => `
+                <div class="cp-mini-order-row">
+                  <div class="cp-mini-order-left">
+                    <span class="crm-pill crm-pill--chan">${esc(ev.kind)}</span>
+                    <span class="text-truncate" style="max-width:145px;">${esc(ev.title || ev.preview || '')}</span>
+                  </div>
+                  <div class="cp-mini-order-right"><span class="cp-mini-order-dt">${ev.timestamp ? ago(ev.timestamp) : ''}</span></div>
+                </div>
+              `).join('')}</div>`
+            : '<div class="cp-empty-desc">Cross-channel messages, calls &amp; attributed orders sync here.</div>'
+        }
+      </div>
     `;
 
     // ── Build Tab 2: Ticket (Dedicated View) ─────────────────────────────
@@ -1156,7 +1204,9 @@
       activeTab: state.activeTab || 'overview',
       isTagInputOpen: false,
       isNoteInputOpen: false,
-      isOnline: false
+      isOnline: false,
+      crmTimeline: null,
+      lastTranslation: null
     };
 
     if (state.profile) {
@@ -1167,6 +1217,7 @@
     syncPanelVisibility();
 
     if (email) {
+      loadCrmTimeline(email);
       loadProfile(email, sessionId, true).then((data) => {
         if (state.token !== token || !data) return;
         state.profile = data;
@@ -1212,6 +1263,8 @@
     state.activeOrder = null;
     state.isTagInputOpen = false;
     state.isNoteInputOpen = false;
+    state.crmTimeline = null;
+    state.lastTranslation = null;
     applyVisibility(false);
     const el = content();
     if (el) el.innerHTML = '';
@@ -1324,6 +1377,37 @@
       if (action === 'remove-customer-tag') {
         const tag = act.dataset.tag;
         if (tag) handleRemoveCustomerTag(tag);
+        return;
+      }
+      if (action === 'store-action' && typeof authedFetch === 'function') {
+        const ordId = act.dataset.orderId;
+        const ordAct = act.dataset.orderAction;
+        const amt = act.dataset.amount ? Number(act.dataset.amount) : undefined;
+        authedFetch('/crm/store-actions/order-action', 'POST', {
+          order_id: ordId,
+          action: ordAct,
+          amount: ordAct === 'refund' ? (amt || 25) : undefined,
+        }).then(res => {
+          if (typeof window.showToast === 'function') {
+            window.showToast(`Store ${ordAct} on #${ordId}: ${res.status || res.code || 'done'}`, res.ok === false ? 'error' : 'success');
+          }
+        }).catch(err => {
+          if (typeof window.showToast === 'function') window.showToast(err.message || 'Store action failed', 'error');
+        });
+        return;
+      }
+      if (action === 'translate-latest' && typeof authedFetch === 'function') {
+        const humanMsgs = document.querySelectorAll('#agent-messages .msg--human .msg-text, #agent-messages .message.customer .message-bubble');
+        const lastEl = humanMsgs.length ? humanMsgs[humanMsgs.length - 1] : null;
+        const rawTxt = lastEl ? (lastEl.textContent || '').trim() : '';
+        if (!rawTxt) {
+          if (typeof window.showToast === 'function') window.showToast('No customer message visible to translate', 'info');
+          return;
+        }
+        authedFetch('/channels/translate', 'POST', { text: rawTxt, target_language: 'English' }).then(res => {
+          state.lastTranslation = res.translated_text || rawTxt;
+          render();
+        }).catch(() => {});
         return;
       }
     }
@@ -1505,7 +1589,7 @@
   }
 
   window.addEventListener('resize', () => {
-    if (window.innerWidth <= 820) hide();
+    if (window.innerWidth <= 1180) hide();
   });
 
   // Prefetch profile when hovering conversation items in the inbox

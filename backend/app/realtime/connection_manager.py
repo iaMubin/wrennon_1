@@ -19,6 +19,7 @@ about each other's messages.
 from __future__ import annotations
 
 import asyncio
+import datetime
 import json
 from fastapi import WebSocket
 
@@ -29,7 +30,7 @@ from app.config import settings
 from app.logger import logger
 
 # Events that carry no conversation content and are fine for every agent.
-_PUBLIC_EVENTS = {"presence", "viewers_update", "customer_presence"}
+_PUBLIC_EVENTS = {"presence", "viewers_update", "customer_presence", "seen_update"}
 _OWNER_TTL = 3.0
 
 
@@ -63,6 +64,7 @@ class ConnectionManager:
         # disconnecting cleanly removes exactly one entry.
         self._viewing: dict[WebSocket, str] = {}  # websocket -> session_id
         self._viewers_by_session: dict[str, dict[WebSocket, str]] = {}  # session_id -> {websocket: username}
+        self._seen_by_session: dict[str, dict] = {}  # session_id -> {"username": str, "seen_at": str}
         self._agent_view_all: dict[WebSocket, bool] = {}
         self._agent_tenant: dict[WebSocket, str] = {}
         self._owner_cache: dict[str, tuple[float, tuple[str | None, str | None, str] | None]] = {}
@@ -89,17 +91,28 @@ class ConnectionManager:
             self._customer_emails[session_id] = email.strip().lower()
         
         async def listen_to_customer_channel():
-            try:
-                async with broadcast.subscribe(f"customer_{session_id}") as subscriber:
-                    async for event in subscriber:
-                        if session_id in self._customer_connections:
+            backoff = 1.0
+            while self._customer_connections.get(session_id) is websocket:
+                try:
+                    async with broadcast.subscribe(f"customer_{session_id}") as subscriber:
+                        backoff = 1.0
+                        async for event in subscriber:
+                            if self._customer_connections.get(session_id) is not websocket:
+                                return
                             payload = json.loads(event.message)
                             try:
-                                await self._customer_connections[session_id].send_json(payload)
+                                await websocket.send_json(payload)
                             except Exception as e:
                                 logger.debug(f"Failed to send message to customer {session_id}: {e}")
-            except Exception as e:
-                logger.warning(f"Redis subscribe failed for customer {session_id}: {e}")
+                                return
+                except asyncio.CancelledError:
+                    raise
+                except Exception as e:
+                    if self._customer_connections.get(session_id) is not websocket:
+                        return
+                    logger.warning(f"Redis subscribe failed for customer {session_id} ({type(e).__name__}); retrying in {backoff:.1f}s")
+                    await asyncio.sleep(backoff)
+                    backoff = min(backoff * 2.0, 15.0)
 
         task = asyncio.create_task(listen_to_customer_channel())
         self._customer_tasks[session_id] = task
@@ -160,7 +173,8 @@ class ConnectionManager:
         owner = await asyncio.to_thread(_lookup_owner, session_id)
         if len(self._owner_cache) > 5000:
             self._owner_cache.clear()
-        self._owner_cache[session_id] = (time.monotonic(), owner)
+        if owner is not None:
+            self._owner_cache[session_id] = (time.monotonic(), owner)
         return owner
 
     async def _deliver_to_agents(self, payload: dict) -> None:
@@ -182,7 +196,7 @@ class ConnectionManager:
             if owner is not None:
                 tenant_id = owner[2]
                 claimed = [o for o in owner[:2] if o]
-            elif payload.get("type") not in _PUBLIC_EVENTS:
+            elif not tenant_id and payload.get("type") not in _PUBLIC_EVENTS:
                 return                      # unknown conversation: nothing to deliver safely
         if not tenant_id and payload.get("type") in _PUBLIC_EVENTS:
             tenant_id = "default"
@@ -191,11 +205,13 @@ class ConnectionManager:
             return
         restricted = bool(sid) and payload.get("type") not in _PUBLIC_EVENTS and settings.restrict_agent_visibility
         dead = []
-        for ws, uname in list(self._agent_connections.items()):
-            if self._agent_tenant.get(ws, "default") != tenant_id:
+        for ws in list(self._agent_connections):
+            agent_tid = self._agent_tenant.get(ws, "default")
+            if agent_tid != tenant_id:
                 continue
             if restricted and not self._agent_view_all.get(ws, False):
-                if claimed and uname not in claimed:
+                username = self._agent_connections.get(ws)
+                if claimed and username not in claimed:
                     continue
             try:
                 await ws.send_json(payload)
@@ -209,14 +225,24 @@ class ConnectionManager:
         self._agent_view_all[websocket] = view_all
         self._agent_tenant[websocket] = tenant_id
         
-        if self._agent_task is None:
+        if self._agent_task is None or self._agent_task.done():
             async def listen_to_agent_channel():
-                try:
-                    async with broadcast.subscribe("agent_dashboard") as subscriber:
-                        async for event in subscriber:
-                            await self._deliver_to_agents(json.loads(event.message))
-                except Exception as e:
-                    logger.warning(f"Redis subscribe failed for agent_dashboard: {e}")
+                backoff = 1.0
+                while True:
+                    try:
+                        async with broadcast.subscribe("agent_dashboard") as subscriber:
+                            backoff = 1.0
+                            async for event in subscriber:
+                                await self._deliver_to_agents(json.loads(event.message))
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as e:
+                        if not self._agent_connections:
+                            self._agent_task = None
+                            return
+                        logger.warning(f"Redis subscribe failed for agent_dashboard ({type(e).__name__}); retrying in {backoff:.1f}s")
+                        await asyncio.sleep(backoff)
+                        backoff = min(backoff * 2.0, 15.0)
                             
             self._agent_task = asyncio.create_task(listen_to_agent_channel())
             
@@ -234,6 +260,20 @@ class ConnectionManager:
                 loop.create_task(self.set_viewing(websocket, None))
             except RuntimeError:
                 pass
+
+    def record_seen(self, session_id: str, username: str) -> dict:
+        info = {
+            "username": username,
+            "seen_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        }
+        self._seen_by_session[session_id] = info
+        return info
+
+    def clear_seen(self, session_id: str) -> None:
+        self._seen_by_session.pop(session_id, None)
+
+    def get_seen(self, session_id: str) -> dict | None:
+        return self._seen_by_session.get(session_id)
 
     async def set_viewing(self, websocket: WebSocket, session_id: str | None) -> None:
         """Records that this agent connection is now viewing `session_id`
@@ -262,6 +302,14 @@ class ConnectionManager:
             self._viewing[websocket] = session_id
             self._viewers_by_session.setdefault(session_id, {})[websocket] = username or "unknown"
             changed_sessions.add(session_id)
+            if username:
+                info = self.record_seen(session_id, username)
+                await self.broadcast_to_agents({
+                    "type": "seen_update",
+                    "session_id": session_id,
+                    "seen_by": info["username"],
+                    "seen_at": info["seen_at"],
+                })
         else:
             self._viewing.pop(websocket, None)
 
@@ -292,5 +340,23 @@ class ConnectionManager:
         except Exception as e:
             logger.warning(f"Skipping Redis broadcast_to_agents (Redis unavailable): {e}")
             await self._deliver_to_agents(payload)
+
+    async def close_all(self, code: int = 1001, reason: str = "Server shutting down") -> None:
+        """Gracefully close active customer & agent WebSockets and cancel listener tasks."""
+        for sid, task in list(self._customer_tasks.items()):
+            task.cancel()
+        for sid, dtask in list(self._customer_debounce_tasks.items()):
+            dtask.cancel()
+        if self._agent_task and not self._agent_task.done():
+            self._agent_task.cancel()
+
+        sockets = list(self._customer_connections.values()) + list(self._agent_connections.keys())
+        for ws in sockets:
+            try:
+                await ws.close(code=code, reason=reason)
+            except Exception:  # noqa: BLE001
+                pass
+        self._customer_connections.clear()
+        self._agent_connections.clear()
 
 manager = ConnectionManager()

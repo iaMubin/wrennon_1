@@ -19,7 +19,7 @@ from app.services.public_identity import public_agent_name
 from app.db.session import get_db
 from app.limiter import limiter
 from app.auth.security import create_session_token, decode_session_token, decode_access_token
-from app.db.tenancy import bind_session
+from app.db.tenancy import bind_session, canonical_tenant_id, tenant_allowed_for_install
 from app.auth.sessions import is_session_revoked
 from app.auth.tenant_resolution import TENANT_KEY_HEADER, resolve_public_tenant
 from app.auth.security import decode_session_claims
@@ -44,9 +44,11 @@ def verify_session_token(
 
     if not claims or claims["session_id"] != session_id:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token for this session")
+    if not tenant_allowed_for_install(claims["tenant_id"]):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This session belongs to an inactive merchant.")
     # Scope every query in this request to the tenant the token was minted for, then
     # check revocation (RevokedSession is not tenant-owned).
-    bind_session(db, claims["tenant_id"])
+    bind_session(db, canonical_tenant_id(claims["tenant_id"]))
     if is_session_revoked(db, session_id):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token for this session")
 

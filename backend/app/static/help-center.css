@@ -1,0 +1,122 @@
+body {
+  background-color: var(--surface-1);
+  color: var(--ink);
+  font-family: 'Inter', sans-serif;
+  margin: 0;
+  padding: 0;
+}
+.help-header {
+  background-color: var(--surface-2);
+  padding: 40px 20px;
+  text-align: center;
+  border-bottom: 1px solid var(--border-light);
+}
+.help-header h1 {
+  margin: 0 0 16px;
+  font-weight: 600;
+  font-size: 32px;
+}
+.search-container {
+  max-width: 600px;
+  margin: 0 auto;
+  position: relative;
+}
+.popular-topics {
+  max-width: 600px;
+  margin: 18px auto 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.topic-chip {
+  border: 1px solid var(--border-light);
+  border-radius: 999px;
+  padding: 7px 12px;
+  background: var(--surface-1);
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  transition: background .18s ease, border-color .18s ease, color .18s ease;
+}
+.topic-chip:hover { border-color: var(--accent-base); color: var(--accent-base); }
+.search-input {
+  width: 100%;
+  padding: 16px 20px;
+  padding-right: 50px;
+  border-radius: 8px;
+  border: 1px solid var(--border-base);
+  font-size: 16px;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.search-input:focus {
+  border-color: var(--accent-base);
+  box-shadow: 0 0 0 3px rgba(109, 40, 217, 0.1);
+}
+.search-btn {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 4px;
+}
+.help-content {
+  max-width: 800px;
+  margin: 40px auto;
+  padding: 0 20px;
+}
+.result-card {
+  background: var(--surface-1, white);
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+  padding: 24px;
+  margin-bottom: 16px;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+  line-height: 1.6;
+}
+.cta-section {
+  margin-top: 60px;
+  text-align: center;
+  padding: 40px;
+  background: var(--surface-2);
+  border-radius: 12px;
+}
+.cta-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--accent-base);
+  color: white;
+  padding: 12px 24px;
+  border-radius: 6px;
+  text-decoration: none;
+  font-weight: 500;
+  margin-top: 16px;
+  cursor: pointer;
+  border: none;
+  font-size: 16px;
+}
+.cta-button:hover {
+  background: var(--accent-hover);
+}
+.loading {
+  text-align: center;
+  padding: 40px;
+  color: var(--text-muted);
+  display: none;
+}
+.error-msg {
+  color: var(--danger);
+  text-align: center;
+  padding: 20px;
+  display: none;
+}
