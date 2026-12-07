@@ -11,9 +11,12 @@ hammering an impaired provider independently.
 from __future__ import annotations
 
 from collections import deque
+import logging
 import os
 import threading
 import time
+
+_logger = logging.getLogger("wrennon")
 
 _SYNC_REDIS_LOCK = threading.Lock()
 _SYNC_REDIS_CLIENT = None
@@ -82,8 +85,8 @@ class CircuitBreaker:
             return
         try:
             r.setex(self._redis_key(), max(2, int(self.recovery_timeout)), "1")
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001
+            _logger.debug("CircuitBreaker remote open sync skipped (%s)", type(exc).__name__)
 
     def _clear_remote_open(self) -> None:
         r = _get_sync_redis()
@@ -91,8 +94,8 @@ class CircuitBreaker:
             return
         try:
             r.delete(self._redis_key())
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001
+            _logger.debug("CircuitBreaker remote clear skipped (%s)", type(exc).__name__)
 
     def _is_remote_open(self, now: float) -> bool:
         if now < self._remote_open_cache_until:
@@ -108,8 +111,8 @@ class CircuitBreaker:
             if isinstance(ttl, int) and ttl > 0:
                 self._remote_open_cache_until = now + min(float(ttl), 3.0)
                 return True
-        except Exception:
-            pass
+        except Exception as exc:  # noqa: BLE001
+            _logger.debug("CircuitBreaker remote poll skipped (%s)", type(exc).__name__)
         self._remote_open_cache_until = 0.0
         return False
 

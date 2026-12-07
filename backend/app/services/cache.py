@@ -84,9 +84,10 @@ async def get_cache(key: str) -> Optional[Any]:
                     for hkey, meta_str in idx_raw.items():
                         try:
                             meta = json.loads(meta_str)
+                        except (json.JSONDecodeError, TypeError, ValueError) as exc:
+                            logger.debug("Skipping malformed semantic index entry (%s)", type(exc).__name__)
+                        else:
                             parsed_candidates.append((set(meta.get("tokens") or []), hkey))
-                        except Exception:
-                            continue
                     best_hkey = _best_fuzzy_token_match(tokens, parsed_candidates)
                     if best_hkey:
                         hit_data = await r.get(f"semantic_cache:{tid}:{best_hkey}")

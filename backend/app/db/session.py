@@ -85,8 +85,9 @@ elif settings.db_statement_timeout_ms > 0:
         cur = dbapi_conn.cursor()
         try:
             cur.execute(f"SET statement_timeout = {int(settings.db_statement_timeout_ms)}")
-        except Exception:  # noqa: BLE001 - non-PG drivers or restricted proxies must not break boot
-            pass
+        except Exception as exc:  # noqa: BLE001 - non-PG drivers or restricted proxies must not break boot
+            from app.logger import logger
+            logger.debug("Postgres statement_timeout setup skipped (%s)", type(exc).__name__)
         finally:
             cur.close()
 

@@ -42,8 +42,8 @@ async def run_worker() -> None:
         shutdown_telemetry()
         try:
             await broadcast.disconnect()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Worker Redis Pub/Sub disconnect skipped (%s)", type(exc).__name__)
 
 
 def main() -> None:

@@ -354,8 +354,8 @@ class ConnectionManager:
         for ws in sockets:
             try:
                 await ws.close(code=code, reason=reason)
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("WebSocket close skipped during shutdown (%s)", type(exc).__name__)
         self._customer_connections.clear()
         self._agent_connections.clear()
 
