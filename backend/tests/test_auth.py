@@ -277,6 +277,23 @@ def test_logout_revokes_the_cookie_token(setup_csrf_test_agent, https_client):
     assert replay_resp.status_code == 401
 
 
+def test_logout_clears_stale_cookie_without_401(setup_csrf_test_agent, https_client):
+    """Expired/revoked cookies must still be deleted on logout (while keeping CSRF checks)
+    so browsers don't stay stuck re-sending dead httpOnly cookies forever."""
+    https_client.cookies.set("access_token", "Bearer invalid-stale-token")
+    csrf_resp = https_client.post("/api/agent/logout")
+    assert csrf_resp.status_code == 403
+
+    clear_resp = https_client.post(
+        "/api/agent/logout", headers={"X-Wrennon-Client": "agent-dashboard"}
+    )
+    assert clear_resp.status_code == 200
+    assert clear_resp.json()["status"] == "logged_out"
+    set_cookie = clear_resp.headers.get("set-cookie", "").lower()
+    assert "access_token=" in set_cookie
+    assert "max-age=0" in set_cookie or "expires=" in set_cookie
+
+
 def test_login_lockout_actually_returns_429(mock_redis):
     # Regression: the 429 used to be raised inside a try/except Exception and
     # swallowed, so brute-force lockout never fired.

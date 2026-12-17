@@ -6376,3 +6376,234 @@ html:root[data-theme] .slash-popup {
     padding-bottom: 46px !important;
   }
 }
+
+/* ── Seamless conversation canvas ── */
+@media (min-width: 769px) {
+  :root[data-theme] #conversation-view {
+    height: 100% !important;
+    margin: 0 !important;
+  }
+
+  :root[data-theme] #agent-messages {
+    padding: 28px clamp(20px, 4vw, 56px) !important;
+  }
+}
+
+/* Final override: responsive chat-shell rules above must not frame the message canvas. */
+html:root[data-theme] #conversation-view,
+html:root[data-theme] #active-conversation,
+html:root[data-theme] #active-conversation > div,
+html:root[data-theme] #active-conversation > div > div:first-child,
+html:root[data-theme] #agent-messages,
+html:root[data-theme] #chat-footer-wrapper {
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+html:root[data-theme] #conversation-view {
+  margin: 0 !important;
+  background: var(--bg-base) !important;
+  background-image: none !important;
+}
+
+html:root[data-theme] #active-conversation {
+  background: var(--bg-base) !important;
+}
+
+html:root[data-theme] #active-conversation > div,
+html:root[data-theme] #active-conversation > div > div:first-child,
+html:root[data-theme] #agent-messages,
+html:root[data-theme] #chat-footer-wrapper {
+  background: transparent !important;
+  background-image: none !important;
+}
+
+html:root[data-theme] #conversation-header {
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 12px !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-sizing: border-box !important;
+  margin: 10px 12px 0 !important;
+  padding: 12px 16px !important;
+}
+
+html:root[data-theme] #agent-messages {
+  min-width: 0 !important;
+  border-top: 0 !important;
+  border-right: 0 !important;
+  border-bottom: 0 !important;
+  border-left: 0 !important;
+}
+
+/* Align the three desktop header zones to the 52px Wrennon brand panel. */
+@media (min-width: 769px) {
+  html:root[data-theme] #global-nav {
+    box-sizing: border-box !important;
+    width: 58px !important;
+    min-width: 58px !important;
+    max-width: 58px !important;
+    height: calc(100% - 12px) !important;
+    min-height: calc(100% - 12px) !important;
+    max-height: calc(100% - 12px) !important;
+    margin: 6px 0 6px 6px !important;
+    padding: 6px 0 !important;
+    border: 1px solid var(--border) !important;
+    border-radius: 12px !important;
+  }
+
+  html:root[data-theme] #global-nav .global-nav-logo {
+    box-sizing: border-box !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    width: 100% !important;
+    height: 52px !important;
+    min-height: 52px !important;
+    max-height: 52px !important;
+    flex: 0 0 52px !important;
+    margin: 0 0 6px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+  }
+
+  html:root[data-theme] #sidebar-header {
+    height: 52px !important;
+    min-height: 52px !important;
+    max-height: 52px !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+  }
+
+  html:root[data-theme] #conversation-header {
+    margin-top: 0 !important;
+    padding-top: 4px !important;
+    padding-bottom: 4px !important;
+    align-items: center !important;
+  }
+}
+
+/* Keep the customer header on the same compact line as the 52px brand cards. */
+@media (min-width: 1440px) {
+  html:root[data-theme] #conversation-header {
+    height: 52px !important;
+    min-height: 52px !important;
+    max-height: 52px !important;
+    padding: 4px 16px !important;
+    flex-wrap: nowrap !important;
+    gap: 12px !important;
+  }
+
+  html:root[data-theme] .conv-header-info {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    gap: 12px !important;
+    min-width: 0 !important;
+  }
+
+  html:root[data-theme] .conv-header-title-row {
+    flex: 0 1 auto !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    min-height: 0 !important;
+    height: auto !important;
+  }
+
+  html:root[data-theme] .conv-header-meta-row {
+    flex: 0 1 auto !important;
+    width: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+  }
+
+  html:root[data-theme] #conversation-header #ticket-properties-bar {
+    width: auto !important;
+    flex-wrap: nowrap !important;
+    min-height: 0 !important;
+  }
+
+  html:root[data-theme] .conv-header-actions {
+    align-self: center !important;
+  }
+}
+
+/* Center the text-only wordmark inside its desktop branding card. */
+@media (min-width: 769px) {
+  html:root[data-theme] #sidebar-header {
+    justify-content: center !important;
+  }
+
+  html:root[data-theme] #sidebar-header > div:first-child {
+    display: flex !important;
+    flex: 1 1 100% !important;
+    justify-content: center !important;
+    min-width: 0 !important;
+  }
+
+  html:root[data-theme] #sidebar-header #brand {
+    flex: 0 0 auto !important;
+    justify-content: center !important;
+    width: max-content !important;
+  }
+}
+
+/* Preserve normal word wrapping in narrow message bubbles. */
+html:root[data-theme] .msg,
+html:root[data-theme] .msg p,
+html:root[data-theme] .msg a {
+  overflow-wrap: break-word !important;
+  word-break: normal !important;
+  hyphens: manual !important;
+}
+
+/* Keep the no-conversation state as part of the open canvas, not a card. */
+html:root[data-theme] #empty-state:not(.hidden) {
+  display: flex !important;
+  flex: 1 1 0% !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: clamp(20px, 4vmin, 56px) !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  background-image: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  text-align: center !important;
+  gap: clamp(10px, 2vmin, 20px) !important;
+}
+
+html:root[data-theme] #empty-state::before {
+  width: clamp(88px, 18vmin, 224px) !important;
+  height: clamp(88px, 18vmin, 224px) !important;
+  flex: 0 0 auto !important;
+  margin: 0 !important;
+  background-size: contain !important;
+  opacity: 0.28 !important;
+}
+
+html:root[data-theme] #empty-state h2 {
+  margin: 0 !important;
+  font-size: clamp(18px, 2.6vmin, 26px) !important;
+}
+
+html:root[data-theme] #empty-state p {
+  max-width: min(48ch, 100%) !important;
+  margin: 0 !important;
+  font-size: clamp(13px, 1.7vmin, 16px) !important;
+  line-height: 1.55 !important;
+}
+

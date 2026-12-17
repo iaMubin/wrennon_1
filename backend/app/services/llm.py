@@ -306,6 +306,7 @@ async def _safe_llm_call_impl(
     is_json: bool = False,
     model_override: str = None,
     prefer_openrouter: bool = False,
+    stage_timeout: float | None = None,
 ) -> str:
     """Calls Groq -> OpenRouter (or OpenRouter first when requested) guarded by circuit breakers."""
     from app.services.circuit_breaker import groq_breaker, openrouter_breaker
@@ -337,8 +338,18 @@ async def _safe_llm_call_impl(
             groq_breaker.record_failure()
             raise
 
-    if prefer_openrouter and _is_openrouter_active() and openrouter_breaker.allow_request():
+    openrouter_ready = _is_openrouter_active() and openrouter_breaker.allow_request()
+    groq_ready = groq_breaker.allow_request()
+
+    def _primary_budget() -> float | None:
+        if stage_timeout is None:
+            return None
+        return max(0.05, stage_timeout * 0.6)
+
+    if prefer_openrouter and openrouter_ready:
         try:
+            if groq_ready and stage_timeout is not None:
+                return await asyncio.wait_for(_call_openrouter(), timeout=_primary_budget())
             return await _call_openrouter()
         except Exception as or_e:
             logger.warning("OpenRouter (%s) failed (%s); falling back to Groq.", OPENROUTER_MODEL, type(or_e).__name__)
@@ -350,6 +361,8 @@ async def _safe_llm_call_impl(
 
     # Default flow: Groq primary, OpenRouter fallback
     try:
+        if openrouter_ready and stage_timeout is not None:
+            return await asyncio.wait_for(_call_groq(), timeout=_primary_budget())
         return await _call_groq()
     except Exception as e:
         logger.warning("Groq API failed (%s); trying OpenRouter fallback.", type(e).__name__)
@@ -384,6 +397,7 @@ async def _safe_llm_call(
             _safe_llm_call_impl(
                 messages=messages, temperature=temperature, max_tokens=max_tokens,
                 is_json=is_json, model_override=model_override, prefer_openrouter=prefer_openrouter,
+                stage_timeout=stage_timeout,
             ),
             timeout=stage_timeout,
         )

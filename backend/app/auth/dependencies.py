@@ -30,7 +30,7 @@ _oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/agent/login")
 _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 
-async def get_current_agent(request: Request, db: Session = Depends(get_db)) -> Agent:
+async def _authenticate_agent(request: Request, db: Session, *, allow_unauthenticated: bool = False) -> Agent | None:
     # First try Authorization header, then fallback to cookie
     token = request.headers.get("Authorization")
     used_cookie_fallback = False
@@ -41,9 +41,6 @@ async def get_current_agent(request: Request, db: Session = Depends(get_db)) -> 
         if token and token.startswith("Bearer "):
             token = token.replace("Bearer ", "")
             used_cookie_fallback = True
-
-    if not token:
-        raise HTTPException(status_code=401, detail="Not authenticated")
 
     # CSRF mitigation: a browser attaches cookies to cross-site requests
     # automatically (that's the whole problem CSRF exploits), but it will
@@ -60,32 +57,56 @@ async def get_current_agent(request: Request, db: Session = Depends(get_db)) -> 
                 status_code=403,
                 detail="Missing required client header for cookie-authenticated request.",
             )
+
+    if not token:
+        if allow_unauthenticated:
+            return None
+        raise HTTPException(status_code=401, detail="Not authenticated")
+
     token_data = decode_access_token(token)
     if token_data is None or not token_data.get("sub"):
+        if allow_unauthenticated:
+            return None
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired token",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    
+
     username = token_data["sub"]
     agent = db.query(Agent).filter_by(username=username).first()
     if agent is None:
+        if allow_unauthenticated:
+            return None
         raise HTTPException(status_code=401, detail="Agent not found")
 
     if not tenant_allowed_for_install(agent.tenant_id):
         raise HTTPException(status_code=403, detail="This account belongs to an inactive merchant.")
-        
+
     # Check for token revocation (password change, or an explicit
     # revoke-all-sessions bump) via the token_version counter.
     if token_data.get("tv") != agent.token_version:
+        if allow_unauthenticated:
+            return None
         raise HTTPException(status_code=401, detail="Token revoked (password was changed)")
-        
+
     # Bind the tenant for this request: the ORM filters every query by it and helper
     # sessions / background tasks spawned from here inherit it. This dependency is
     # async so the ContextVar set here is visible to the (sync) endpoint that follows.
     bind_session(db, canonical_tenant_id(agent.tenant_id))
     return agent
+
+
+async def get_current_agent(request: Request, db: Session = Depends(get_db)) -> Agent:
+    agent = await _authenticate_agent(request, db, allow_unauthenticated=False)
+    if agent is None:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return agent
+
+
+async def get_optional_agent(request: Request, db: Session = Depends(get_db)) -> Agent | None:
+    """Resolve the current agent when authenticated, while still enforcing CSRF for cookie requests."""
+    return await _authenticate_agent(request, db, allow_unauthenticated=True)
 
 
 def get_current_manager(agent: Agent = Depends(get_current_agent)) -> Agent:

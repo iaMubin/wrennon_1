@@ -244,6 +244,7 @@ def _sync_phase1_inner(db: Session, conversation: Conversation, session_id: str,
         db.commit()
 
         messages_data = []
+        last_human_msg_id = None
         if not (conversation.handoff_active and not conversation.resolved):
             prev_messages = (
                 db.query(Message)
@@ -256,6 +257,7 @@ def _sync_phase1_inner(db: Session, conversation: Conversation, session_id: str,
                 for m in prev_messages
                 if m.sender != "system"
             ]
+            last_human_msg_id = max((m.id for m in prev_messages if m.sender == "human"), default=None)
 
         target_agent = conversation.assigned_agent or conversation.handled_by or settings.agent_username
         include_suggestion = True
@@ -301,6 +303,7 @@ def _sync_fetch_conversation_snapshot(session_id: str) -> dict | None:
             return None
 
         messages_data = []
+        last_human_msg_id = None
         if not (conversation.handoff_active and not conversation.resolved):
             prev_messages = (
                 db.query(Message)
@@ -313,6 +316,7 @@ def _sync_fetch_conversation_snapshot(session_id: str) -> dict | None:
                 for m in prev_messages
                 if m.sender != "system"
             ]
+            last_human_msg_id = max((m.id for m in prev_messages if m.sender == "human"), default=None)
 
         target_agent = conversation.assigned_agent or conversation.handled_by or settings.agent_username
         include_suggestion = True
@@ -347,6 +351,7 @@ def _sync_fetch_conversation_snapshot(session_id: str) -> dict | None:
             "last_order_id": conversation.last_order_id,
             "turn_count": conversation.turn_count,
             "messages": messages_data,
+            "last_human_msg_id": last_human_msg_id,
             "include_suggestion": include_suggestion,
             "channel": getattr(conversation, "channel", "web") or "web",
             "merchant_name": merchant_name,
@@ -362,7 +367,14 @@ def _sync_update_summary(session_id: str, new_summary: str):
             db.commit()
 
 
-def _sync_phase3(session_id: str, reply_text: str, updated_state: dict | None, my_generation: int, turn_generation_ref: dict) -> dict | None:
+def _sync_phase3(
+    session_id: str,
+    reply_text: str,
+    updated_state: dict | None,
+    my_generation: int,
+    turn_generation_ref: dict,
+    expected_last_human_msg_id: int | None = None,
+) -> dict | None:
     with SessionLocal() as db:
         conversation = db.query(Conversation).execution_options(skip_tenant_filter=True).filter_by(session_id=session_id).first()
         if not conversation:
@@ -370,12 +382,24 @@ def _sync_phase3(session_id: str, reply_text: str, updated_state: dict | None, m
         token = current_tenant.set(conversation.tenant_id)
         db.info["tenant_id"] = conversation.tenant_id
         try:
-            return _sync_phase3_inner(db, conversation, session_id, reply_text, updated_state, my_generation, turn_generation_ref)
+            return _sync_phase3_inner(
+                db, conversation, session_id, reply_text, updated_state, my_generation, turn_generation_ref,
+                expected_last_human_msg_id=expected_last_human_msg_id,
+            )
         finally:
             current_tenant.reset(token)
 
 
-def _sync_phase3_inner(db: Session, conversation: Conversation, session_id: str, reply_text: str, updated_state: dict | None, my_generation: int, turn_generation_ref: dict) -> dict | None:
+def _sync_phase3_inner(
+    db: Session,
+    conversation: Conversation,
+    session_id: str,
+    reply_text: str,
+    updated_state: dict | None,
+    my_generation: int,
+    turn_generation_ref: dict,
+    expected_last_human_msg_id: int | None = None,
+) -> dict | None:
         just_resolved = False
 
         # Race-proof guard: don't write anything if a follow-up message has
@@ -389,6 +413,16 @@ def _sync_phase3_inner(db: Session, conversation: Conversation, session_id: str,
         # stale reply gets permanently committed anyway.
         if turn_generation_ref["value"] != my_generation:
             return None
+
+        if expected_last_human_msg_id is not None:
+            newer_human = (
+                db.query(Message.id)
+                .filter_by(conversation_id=conversation.id, sender="human")
+                .filter(Message.id > expected_last_human_msg_id)
+                .first()
+            )
+            if newer_human is not None:
+                return None
 
         if updated_state:
             conversation.active_topic = updated_state.get("active_topic")
@@ -1052,27 +1086,29 @@ async def customer_websocket(websocket: WebSocket, session_id: str, token: str |
             logger.info(f"Dropping AI turn for {session_id}: superseded by a merged follow-up.")
             return
 
-        # Belt-and-suspenders check: connect_customer() cancels a superseded
-        # connection's debounce task, which should stop this turn before it
-        # gets here — but that cancellation only takes effect at the next
-        # await point. If a new connection for this session_id took over
-        # while this turn's (slow) LLM calls were in flight, don't write a
-        # second/duplicate reply for a conversation another connection is
-        # now actively handling.
-        if manager.get_customer_websocket(session_id) is not websocket:
-            collector.outcome = "superseded"
-            logger.warning(f"Dropping AI turn for {session_id}: superseded by a newer connection.")
-            return
-
-        # Phase 3: Post-processing & DB Save
+        # Persist even if the customer briefly reconnected mid-turn (unless a
+        # newer human message superseded this one inside _sync_phase3), then
+        # deliver on the active socket or Redis channel so no reply is lost.
         phase3_start = time.time()
         p3_t0 = time.perf_counter()
         phase3_data = await asyncio.to_thread(
-            _sync_phase3, session_id, reply_text, updated_state, my_generation, turn_generation
+            _sync_phase3,
+            session_id,
+            reply_text,
+            updated_state,
+            my_generation,
+            turn_generation,
+            phase1_data.get("last_human_msg_id"),
         )
         collector.phase3_db_ms = (time.perf_counter() - p3_t0) * 1000.0
         if not phase3_data:
             return
+
+        async def _send_customer_payload(payload: dict) -> None:
+            if manager.get_customer_websocket(session_id) is websocket:
+                await websocket.send_json(payload)
+            else:
+                await manager.send_to_customer(session_id, payload)
 
         if phase3_data.get("webhook_delivery_ids"):
             from app.services.webhooks import deliver_webhook_delivery
@@ -1100,7 +1136,7 @@ async def customer_websocket(websocket: WebSocket, session_id: str, token: str |
             logger.info(f"[TIMING] broadcast_to_agents ({event['type']}) dispatched in {time.time() - _t0:.3f}s")
             if event.get("type") == "handoff":
                 try:
-                    await websocket.send_json({
+                    await _send_customer_payload({
                         "type": "handoff",
                         "status": "pending_human",
                         "message": "Connected to human support. An agent will be with you shortly."
@@ -1116,9 +1152,9 @@ async def customer_websocket(websocket: WebSocket, session_id: str, token: str |
             asyncio.create_task(process_resolved_conversation_tasks(phase3_data["conversation_id"]))
 
         is_resolved = bool(phase3_data.get("resolved"))
-        await websocket.send_json({"reply": reply_text, "sender": "bot", "is_resolved": is_resolved})
+        await _send_customer_payload({"reply": reply_text, "sender": "bot", "is_resolved": is_resolved})
         if phase3_data.get("just_resolved"):
-            await websocket.send_json({"type": "resolved"})
+            await _send_customer_payload({"type": "resolved"})
 
         total_time = time.time() - msg_start_time
         outcome = turn_outcome_override or ("handoff" if phase3_data.get("handoff_active") else ("resolved" if is_resolved else "ok"))
@@ -1141,12 +1177,16 @@ async def customer_websocket(websocket: WebSocket, session_id: str, token: str |
             raise
         except Exception as e:
             logger.error(f"Error processing AI turn for {session_id}: {e}", exc_info=True)
+            fallback_reply = (
+                "I'm connecting you with a human support teammate right now so they can help with this directly — "
+                "someone will be with you shortly."
+            )
             try:
-                def _activate_error_handoff_sync() -> tuple[str, str]:
+                def _activate_error_handoff_sync() -> tuple[str, str, int | None]:
                     with SessionLocal() as db:
                         conv = db.query(Conversation).execution_options(skip_tenant_filter=True).filter_by(session_id=session_id).first()
                         if not conv:
-                            return "default", ""
+                            return "default", "", None
                         token = current_tenant.set(conv.tenant_id)
                         db.info["tenant_id"] = conv.tenant_id
                         try:
@@ -1156,20 +1196,34 @@ async def customer_websocket(websocket: WebSocket, session_id: str, token: str |
                             conv.resolved_at = None
                             summary = "• **Status**: Automated AI encountered an unexpected error — escalated to human support."
                             _save_message(db, conv.id, sender="system", content=f"📋 {summary}")
+                            ai_msg = _save_message(db, conv.id, sender="ai", content=fallback_reply)
                             db.commit()
-                            return conv.tenant_id, summary
+                            return conv.tenant_id, summary, ai_msg.id
                         finally:
                             current_tenant.reset(token)
 
-                tid, err_summary = await asyncio.to_thread(_activate_error_handoff_sync)
+                tid, err_summary, ai_msg_id = await asyncio.to_thread(_activate_error_handoff_sync)
                 await manager.send_to_customer(
                     session_id,
                     {
                         "type": "handoff",
                         "status": "pending_human",
-                        "message": "Connecting you with a human support teammate right now — someone will be with you shortly.",
+                        "message": "Connected to human support. An agent will be with you shortly.",
                     },
                 )
+                await manager.send_to_customer(
+                    session_id,
+                    {"reply": fallback_reply, "sender": "bot", "is_resolved": False},
+                )
+                await manager.broadcast_to_agents({
+                    "type": "new_message",
+                    "session_id": session_id,
+                    "tenant_id": tid,
+                    "sender": "ai",
+                    "content": fallback_reply,
+                    "is_resolved": False,
+                    "message_id": ai_msg_id,
+                })
                 await manager.broadcast_to_agents({
                     "type": "handoff",
                     "session_id": session_id,

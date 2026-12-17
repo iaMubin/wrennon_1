@@ -1551,10 +1551,10 @@ function showTypingIndicator() {
     } catch (_) {}
   });
 
-  // Auto-hide after 5s if no response arrives to avoid stuck indicator
+  // Auto-hide after 45s (above backend 40s turn timeout) to avoid premature disappearance
   typingIndicatorTimeout = setTimeout(() => {
     hideTypingIndicator();
-  }, 5000);
+  }, 45000);
 }
 
 function hideTypingIndicator() {

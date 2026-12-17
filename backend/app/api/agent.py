@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session, selectinload
 from sqlalchemy import or_, func
 
-from app.auth.dependencies import get_current_agent
+from app.auth.dependencies import get_current_agent, get_optional_agent
 from app.auth.access import get_conversation_or_404, require_permission, scope_conversations, can_access_conversation
 from app.auth.sessions import revoke_session
 from app.auth.security import create_access_token, verify_password
@@ -289,19 +289,22 @@ async def login(
 def logout(
     response: Response,
     db: Session = Depends(get_db),
-    agent: Agent = Depends(get_current_agent),
+    agent: Agent | None = Depends(get_optional_agent),
 ) -> dict:
-    """Clears the auth cookie and revokes the token that was used to call
-    this endpoint (via token_version bump), so it can't be replayed even
-    if it leaked before logout. Now that agent.js relies on the cookie
-    rather than a client-held copy of the JWT, "logging out" has to be a
-    real server round-trip — deleting client-side state alone would leave
-    the cookie (and the token inside it) valid until it expires on its own.
-    """
-    agent.token_version = (agent.token_version or 1) + 1
-    add_audit(db, agent.username, "logout")
-    db.commit()
-    response.delete_cookie(key="access_token", samesite="none", secure=True)
+    """Clears the auth cookie and, if the caller still has a valid token,
+    revokes it (via token_version bump) so it can't be replayed. Still
+    clears the cookie when expired/revoked so browsers don't keep resending
+    a dead httpOnly access_token cookie."""
+    if agent is not None:
+        agent.token_version = (agent.token_version or 1) + 1
+        add_audit(db, agent.username, "logout")
+        db.commit()
+    is_secure = settings.app_env == "production"
+    response.delete_cookie(
+        key="access_token",
+        samesite="none" if is_secure else "lax",
+        secure=is_secure,
+    )
     return {"status": "logged_out"}
 
 

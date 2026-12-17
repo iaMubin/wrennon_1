@@ -1455,6 +1455,7 @@ loginForm.addEventListener("submit", async (e) => {
     dashboard.classList.remove("hidden");
     dashboard.style.removeProperty("display");
 
+    _isLoggedOut = false;
     connectSocket();
     await loadConversations();
     loadAgents();
@@ -1469,9 +1470,36 @@ loginForm.addEventListener("submit", async (e) => {
 // --- WebSocket ---
 let reconnectAttempts = 0;
 let reconnectTimeout = null;
+let _wsOpenSyncTimeout = null;
+let _intentionalSocketClose = false;
+let _isLoggedOut = false;
+
+function isAgentLoggedIn() {
+  return !_isLoggedOut && Boolean(_agentToken || localStorage.getItem("agent_username"));
+}
 
 function connectSocket() {
-  if (reconnectTimeout) clearTimeout(reconnectTimeout);
+  if (reconnectTimeout) {
+    clearTimeout(reconnectTimeout);
+    reconnectTimeout = null;
+  }
+  if (_wsOpenSyncTimeout) {
+    clearTimeout(_wsOpenSyncTimeout);
+    _wsOpenSyncTimeout = null;
+  }
+  if (!isAgentLoggedIn()) {
+    return;
+  }
+
+  if (socket && (socket.readyState === WebSocket.CONNECTING || socket.readyState === WebSocket.OPEN)) {
+    const prev = socket;
+    prev.onopen = null;
+    prev.onclose = null;
+    prev.onerror = null;
+    prev.onmessage = null;
+    try { prev.close(); } catch (_) {}
+  }
+  _intentionalSocketClose = false;
 
   // No token query param: the backend already accepts the httpOnly
   // access_token cookie for /ws/agent (see Cookie(None) in
@@ -1486,41 +1514,60 @@ function connectSocket() {
   // NOT in the URL: query strings end up in access logs and browser history.
   // Without a stored token we fall back to the httpOnly cookie.
   const token = getAuthToken();
-  socket = token ? new WebSocket(WS_URL, ["wrennon.v1", token]) : new WebSocket(WS_URL);
+  const ws = token ? new WebSocket(WS_URL, ["wrennon.v1", token]) : new WebSocket(WS_URL);
+  socket = ws;
 
-  socket.onopen = () => {
+  ws.onopen = () => {
+    if (_intentionalSocketClose || !isAgentLoggedIn() || socket !== ws) return;
     const wasReconnecting = reconnectAttempts > 0;
-    reconnectAttempts = 0;
-    connectionDot.classList.remove("dot--offline");
-    connectionDot.classList.add("dot--online");
-    connectionDot.title = "Connected";
 
-    // A WebSocket reconnect has no way to redeliver whatever happened
-    // while we were disconnected (network blip, server restart, Render
-    // free-tier idling, etc.) — without this, a message sent during that
-    // gap would just be silently missing until the agent happened to
-    // reopen the conversation (which is effectively what refreshing the
-    // page did as a workaround). Resync here instead of waiting for that.
-    if (wasReconnecting) {
-      if (activeSessionId) {
-        fetchAndRenderMessages(activeSessionId);
+    // Wait briefly before resetting backoff or firing resync fetches: the
+    // backend accepts the handshake before validating auth so it can deliver a
+    // custom 4401 close frame immediately after. Deferring avoids firing
+    // 4 parallel 401 requests (and resetting backoff) on a rejected token.
+    _wsOpenSyncTimeout = setTimeout(() => {
+      _wsOpenSyncTimeout = null;
+      if (_intentionalSocketClose || !isAgentLoggedIn() || socket !== ws || ws.readyState !== WebSocket.OPEN) {
+        return;
       }
-      loadConversations();
-      loadMacros();
-    }
+      reconnectAttempts = 0;
+      connectionDot.classList.remove("dot--offline");
+      connectionDot.classList.add("dot--online");
+      connectionDot.title = "Connected";
+
+      // A WebSocket reconnect has no way to redeliver whatever happened
+      // while we were disconnected (network blip, server restart, Render
+      // free-tier idling, etc.) — without this, a message sent during that
+      // gap would just be silently missing until the agent happened to
+      // reopen the conversation (which is effectively what refreshing the
+      // page did as a workaround). Resync here instead of waiting for that.
+      if (wasReconnecting) {
+        if (activeSessionId) {
+          fetchAndRenderMessages(activeSessionId);
+        }
+        loadConversations();
+        loadMacros();
+      }
+    }, 250);
   };
 
-  socket.onclose = (event) => {
+  ws.onclose = (event) => {
+    if (_wsOpenSyncTimeout) {
+      clearTimeout(_wsOpenSyncTimeout);
+      _wsOpenSyncTimeout = null;
+    }
     connectionDot.classList.remove("dot--online");
     connectionDot.classList.add("dot--offline");
 
-    // The backend closes with code 4401 specifically for auth failures
+    if (_intentionalSocketClose || _isLoggedOut || socket !== ws) {
+      return;
+    }
+
+    // The backend closes with code 4401/4403 specifically for auth failures
     // (missing/expired/invalid/revoked token — see websocket_routes.py).
-    // Retrying an auth failure with the same dead token forever (this used
-    // to keep exponential-backoff-retrying indefinitely, hammering the
-    // server every 30s with a token that will never become valid again)
-    // helps no one — the fix is to stop and send the agent back to login.
-    if (event.code === 4401) {
+    // Retrying an auth failure with the same dead token forever helps no one
+    // — stop immediately and send the agent back to login.
+    if (event.code === 4401 || event.code === 4403) {
       connectionDot.title = "Session expired. Please log in again.";
       logout();
       return;
@@ -1535,7 +1582,7 @@ function connectSocket() {
     reconnectTimeout = setTimeout(connectSocket, delay);
   };
 
-  socket.onmessage = (event) => {
+  ws.onmessage = (event) => {
     let data;
     try { data = JSON.parse(event.data); } catch (err) { return; }
 
@@ -1880,6 +1927,7 @@ function formatPreview(conv) {
 }
 
 async function loadConversations() {
+    if (!isAgentLoggedIn()) return;
     if (window.currentView && window.currentView !== 'conversations') return;
     const endpoints = {
     "my_cases": "/agent/conversations/my-cases",
@@ -4421,9 +4469,42 @@ function updateResolveUI(isResolved, updatedAt) {
 }
 
 function logout() {
-  // Best-effort: if this was triggered by an already-expired/invalid
-  // session (e.g. the 4401 handler above), this call will itself 401 —
-  // that's fine, the cookie will just expire on its own in that case.
+  const hadClientSession = Boolean(
+    _agentToken ||
+    localStorage.getItem("agent_token") ||
+    localStorage.getItem("agent_username") ||
+    socket ||
+    reconnectTimeout ||
+    (dashboard && !dashboard.classList.contains("hidden"))
+  );
+  if (_isLoggedOut && !hadClientSession) {
+    return;
+  }
+  _isLoggedOut = true;
+  _intentionalSocketClose = true;
+
+  if (reconnectTimeout) {
+    clearTimeout(reconnectTimeout);
+    reconnectTimeout = null;
+  }
+  if (_wsOpenSyncTimeout) {
+    clearTimeout(_wsOpenSyncTimeout);
+    _wsOpenSyncTimeout = null;
+  }
+  reconnectAttempts = 0;
+
+  if (socket) {
+    const activeSocket = socket;
+    socket = null;
+    activeSocket.onopen = null;
+    activeSocket.onclose = null;
+    activeSocket.onerror = null;
+    activeSocket.onmessage = null;
+    try { activeSocket.close(); } catch (_) {}
+  }
+
+  // Send a single best-effort logout so the server revokes any still-valid
+  // token and clears the httpOnly access_token cookie cleanly.
   fetch(`${API_BASE}/agent/logout`, {
     method: "POST",
     credentials: "include",
@@ -4447,7 +4528,6 @@ function logout() {
   dashboard.style.setProperty("display", "none", "important");
   loginScreen.style.removeProperty("display");
   loginScreen.classList.remove("hidden");
-  if (socket) socket.close();
 }
 
 // --- Auto Login ---
@@ -4514,6 +4594,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
       }
       
+      _isLoggedOut = false;
       connectSocket();
       loadConversations();
       loadAgents(); // same fix as the fresh-login path above — this is the
@@ -5354,7 +5435,11 @@ window.renderTagChips = renderTagChips;
 })();
 
 // Periodic SLA Check
-setInterval(loadConversations, 30000);
+setInterval(() => {
+  if (isAgentLoggedIn()) {
+    loadConversations();
+  }
+}, 30000);
 
 // Keep the operations overview current while it is open without polling in the background.
 setInterval(() => {

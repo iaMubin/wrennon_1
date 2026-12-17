@@ -346,3 +346,64 @@ def test_websocket_pubsub_auto_reconnect_and_graceful_shutdown(monkeypatch):
         assert 1001 in closed_codes
 
     asyncio.run(run_ws_resilience())
+
+
+def test_primary_timeout_runs_fallback_within_stage_budget(monkeypatch):
+    from app.services import llm
+    from app.services.circuit_breaker import groq_breaker, openrouter_breaker
+
+    groq_breaker.reset()
+    openrouter_breaker.reset()
+
+    async def slow_openrouter(*args, **kwargs):
+        await asyncio.sleep(5)
+        return "too-late"
+
+    async def fast_groq(*args, **kwargs):
+        return "fallback-ok"
+
+    monkeypatch.setattr(llm.settings, "llm_stage_timeout_seconds", 0.3)
+    monkeypatch.setattr(llm, "_openrouter_client", object())
+    monkeypatch.setattr(llm, "_openrouter_allowed", True)
+    monkeypatch.setattr(llm.settings, "openrouter_api_key", "test-key")
+    monkeypatch.setattr(llm.settings, "openrouter_model", "google/gemini-2.5-flash")
+    monkeypatch.setattr(llm, "_safe_openrouter_call", slow_openrouter)
+    monkeypatch.setattr(llm, "_safe_groq_call", fast_groq)
+
+    out = asyncio.run(
+        llm._safe_llm_call(
+            [{"role": "user", "content": "wanna talk with a human agent"}],
+            prefer_openrouter=True,
+            purpose="fallback_budget_test",
+        )
+    )
+    assert out == "fallback-ok"
+
+
+def test_phase3_drops_stale_reply_when_newer_human_message_exists():
+    from fastapi.testclient import TestClient
+    from app.db.models import Conversation, Message
+    from app.main import app
+    from app.realtime.websocket_routes import _sync_phase1, _sync_phase3, _sync_setup_conversation
+
+    c = TestClient(app)
+    sid = c.post("/api/chat/init").json()["session_id"]
+    _sync_setup_conversation(sid)
+    first = _sync_phase1(sid, "Where is my order?")
+    assert first is not None
+    expected_id = first["message_id"]
+
+    # Same last_human_msg_id writes cleanly
+    turn_gen = {"value": 1}
+    ok = _sync_phase3(sid, "First reply", None, 1, turn_gen, expected_last_human_msg_id=expected_id)
+    assert ok is not None
+
+    # A newer human message arrives (even across reconnect / fresh connection) -> stale turn drops
+    second = _sync_phase1(sid, "wanna talk with a human agent")
+    assert second is not None and second["message_id"] > expected_id
+    dropped = _sync_phase3(sid, "Stale reply after reconnect", None, 1, turn_gen, expected_last_human_msg_id=expected_id)
+    assert dropped is None
+    with SessionLocal() as db:
+        conv = db.query(Conversation).filter_by(session_id=sid).first()
+        stale = db.query(Message).filter_by(conversation_id=conv.id, content="Stale reply after reconnect").all()
+        assert stale == []
