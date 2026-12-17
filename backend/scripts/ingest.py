@@ -23,13 +23,13 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from pinecone import Pinecone
 import fitz
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from app.config import settings  # noqa: E402
 from app.services.cohere_embeddings import CohereEmbedder  # noqa: E402
+from app.services.vectorstore import PineconeRestIndex  # noqa: E402
 
 CHUNK_SIZE = 1000
 CHUNK_OVERLAP = 200
@@ -72,8 +72,7 @@ def main() -> None:
         model_name="embed-english-v3.0",
     )
 
-    pinecone = Pinecone(api_key=settings.pinecone_api_key)
-    index = pinecone.Index(host=settings.pinecone_host)
+    index = PineconeRestIndex(api_key=settings.pinecone_api_key, host=settings.pinecone_host)
     
     # We delete all existing vectors before re-ingesting to avoid stale chunks.
     # We do this by deleting the index or just calling delete_all?

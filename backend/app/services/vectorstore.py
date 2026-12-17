@@ -18,8 +18,10 @@ from pathlib import Path
 import re
 import time
 
+from types import SimpleNamespace
+
 import cohere
-from pinecone import Pinecone
+import httpx
 
 from app.config import settings
 from app.core.tracing import async_trace_span
@@ -45,14 +47,93 @@ _query_embedder = CohereQueryEmbedder(
     timeout=float(settings.cohere_embed_timeout_seconds or 6.0),
 )
 
-_pinecone = None
+_PINECONE_API_VERSION = "2025-10"
+
+
+class PineconeRestIndex:
+    """Minimal REST client for Pinecone data-plane endpoints without the orjson dependency."""
+
+    def __init__(self, api_key: str, host: str, timeout: float = 10.0) -> None:
+        base_url = (host or "").strip().rstrip("/")
+        if base_url and not base_url.startswith(("http://", "https://")):
+            base_url = f"https://{base_url}"
+        self._client = httpx.Client(
+            base_url=base_url,
+            headers={
+                "Api-Key": api_key,
+                "Content-Type": "application/json",
+                "X-Pinecone-Api-Version": _PINECONE_API_VERSION,
+            },
+            timeout=timeout,
+        )
+
+    def query(
+        self,
+        *,
+        vector: list[float],
+        top_k: int,
+        include_metadata: bool = True,
+        namespace: str = "",
+    ) -> SimpleNamespace:
+        body: dict = {
+            "topK": top_k,
+            "includeValues": False,
+            "includeMetadata": include_metadata,
+            "vector": vector,
+        }
+        if namespace:
+            body["namespace"] = namespace
+        resp = self._client.post("/query", json=body)
+        resp.raise_for_status()
+        raw_matches = (resp.json() or {}).get("matches") or []
+        return SimpleNamespace(
+            matches=[
+                SimpleNamespace(
+                    id=m.get("id"),
+                    score=m.get("score"),
+                    metadata=m.get("metadata") or {},
+                )
+                for m in raw_matches
+            ]
+        )
+
+    def upsert(self, *, vectors: list[dict], namespace: str = "") -> dict:
+        body: dict = {"vectors": vectors}
+        if namespace:
+            body["namespace"] = namespace
+        resp = self._client.post("/vectors/upsert", json=body)
+        resp.raise_for_status()
+        return resp.json() or {}
+
+    def delete(
+        self,
+        *,
+        ids: list[str] | None = None,
+        delete_all: bool = False,
+        filter: dict | None = None,
+        namespace: str = "",
+    ) -> None:
+        body: dict = {"namespace": namespace}
+        if ids is not None:
+            body["ids"] = ids
+        if delete_all:
+            body["deleteAll"] = True
+        if filter is not None:
+            body["filter"] = filter
+        resp = self._client.post("/vectors/delete", json=body)
+        resp.raise_for_status()
+
+
 _index = None
 
-def _get_index():
-    global _pinecone, _index
+
+def _get_index() -> PineconeRestIndex:
+    global _index
     if _index is None:
-        _pinecone = Pinecone(api_key=settings.pinecone_api_key)
-        _index = _pinecone.Index(host=settings.pinecone_host)
+        _index = PineconeRestIndex(
+            api_key=settings.pinecone_api_key,
+            host=settings.pinecone_host,
+        )
     return _index
 
 _cohere_client = None

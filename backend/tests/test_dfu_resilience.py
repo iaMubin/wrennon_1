@@ -391,19 +391,69 @@ def test_phase3_drops_stale_reply_when_newer_human_message_exists():
     _sync_setup_conversation(sid)
     first = _sync_phase1(sid, "Where is my order?")
     assert first is not None
-    expected_id = first["message_id"]
 
-    # Same last_human_msg_id writes cleanly
+    # Same human message count writes cleanly
     turn_gen = {"value": 1}
-    ok = _sync_phase3(sid, "First reply", None, 1, turn_gen, expected_last_human_msg_id=expected_id)
+    ok = _sync_phase3(sid, "First reply", None, 1, turn_gen, expected_human_msg_count=1)
     assert ok is not None
 
     # A newer human message arrives (even across reconnect / fresh connection) -> stale turn drops
     second = _sync_phase1(sid, "wanna talk with a human agent")
-    assert second is not None and second["message_id"] > expected_id
-    dropped = _sync_phase3(sid, "Stale reply after reconnect", None, 1, turn_gen, expected_last_human_msg_id=expected_id)
+    assert second is not None
+    dropped = _sync_phase3(sid, "Stale reply after reconnect", None, 1, turn_gen, expected_human_msg_count=1)
     assert dropped is None
     with SessionLocal() as db:
         conv = db.query(Conversation).filter_by(session_id=sid).first()
         stale = db.query(Message).filter_by(conversation_id=conv.id, content="Stale reply after reconnect").all()
         assert stale == []
+
+
+def test_pinecone_rest_index_client_roundtrip():
+    import json
+    import httpx
+    from app.services.vectorstore import PineconeRestIndex
+
+    seen_requests: list[tuple[str, str, dict, dict]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_requests.append((
+            request.method,
+            str(request.url),
+            dict(request.headers),
+            json.loads(request.content.decode("utf-8")),
+        ))
+        if request.url.path == "/query":
+            return httpx.Response(
+                200,
+                json={"matches": [{"id": "kb_1", "score": 0.91, "metadata": {"text": "Return window 30 days"}}]},
+            )
+        if request.url.path == "/vectors/upsert":
+            return httpx.Response(200, json={"upsertedCount": 1})
+        return httpx.Response(200, json={})
+
+    idx = PineconeRestIndex(api_key="pc-test-key", host="demo-idx.svc.pinecone.io")
+    idx._client = httpx.Client(
+        base_url="https://demo-idx.svc.pinecone.io",
+        headers=idx._client.headers,
+        transport=httpx.MockTransport(handler),
+    )
+
+    q_res = idx.query(vector=[0.1, 0.2], top_k=3, namespace="t_demo")
+    assert len(q_res.matches) == 1
+    assert q_res.matches[0].id == "kb_1"
+    assert q_res.matches[0].metadata["text"] == "Return window 30 days"
+
+    up_res = idx.upsert(vectors=[{"id": "kb_1", "values": [0.1, 0.2], "metadata": {"text": "hi"}}], namespace="t_demo")
+    assert up_res["upsertedCount"] == 1
+
+    idx.delete(ids=["kb_1"], namespace="t_demo")
+
+    assert [r[1] for r in seen_requests] == [
+        "https://demo-idx.svc.pinecone.io/query",
+        "https://demo-idx.svc.pinecone.io/vectors/upsert",
+        "https://demo-idx.svc.pinecone.io/vectors/delete",
+    ]
+    assert seen_requests[0][2]["api-key"] == "pc-test-key"
+    assert seen_requests[0][2]["x-pinecone-api-version"] == "2025-10"
+    assert seen_requests[0][3]["namespace"] == "t_demo"
+    assert seen_requests[2][3] == {"namespace": "t_demo", "ids": ["kb_1"]}

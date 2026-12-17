@@ -6607,3 +6607,90 @@ html:root[data-theme] #empty-state p {
   line-height: 1.55 !important;
 }
 
+/* Overlay scrollbar: keep the conversation list full width and reveal the thumb only while scrolling. */
+html:root[data-theme] #conversation-list {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
+html:root[data-theme] #conversation-list::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+html:root[data-theme] #sidebar .conversation-list-scrollbar {
+  position: absolute !important;
+  right: 1px !important;
+  z-index: 20 !important;
+  width: 9px !important;
+  padding: 0 3px !important;
+  box-sizing: border-box !important;
+  border-radius: 999px !important;
+  background: transparent !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  touch-action: none !important;
+  transition: opacity 160ms ease !important;
+}
+
+html:root[data-theme] #sidebar .conversation-list-scrollbar.is-available.is-visible {
+  opacity: 1 !important;
+  pointer-events: auto !important;
+}
+
+html:root[data-theme] #sidebar .conversation-list-scrollbar:not(.is-available) {
+  display: none !important;
+}
+
+html:root[data-theme] #sidebar .conversation-list-scrollbar__thumb {
+  position: absolute !important;
+  top: 0 !important;
+  left: 3px !important;
+  right: 3px !important;
+  display: block !important;
+  min-height: 26px !important;
+  border-radius: 999px !important;
+  background: color-mix(in srgb, var(--ink-muted) 76%, transparent) !important;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--bg-surface) 52%, transparent) !important;
+  cursor: grab !important;
+  transition: background-color 140ms ease, width 140ms ease !important;
+}
+
+html:root[data-theme] #sidebar .conversation-list-scrollbar:hover .conversation-list-scrollbar__thumb,
+html:root[data-theme] #sidebar .conversation-list-scrollbar:focus-visible .conversation-list-scrollbar__thumb {
+  background: var(--accent) !important;
+}
+
+html:root[data-theme] #sidebar .conversation-list-scrollbar.is-dragging .conversation-list-scrollbar__thumb {
+  background: var(--accent) !important;
+  cursor: grabbing !important;
+}
+
+html:root[data-theme] #sidebar .conversation-list-scrollbar:focus-visible {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: 2px !important;
+}
+
+/* Align the message composer card with the conversation header card above it. */
+html:root[data-theme] #chat-footer-wrapper {
+  padding-left: 12px !important;
+  padding-right: 12px !important;
+}
+
+html:root[data-theme] #chat-footer-wrapper .surface-composer,
+html:root[data-theme] #chat-footer-wrapper #agent-input-row {
+  width: 100% !important;
+  max-width: none !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  box-sizing: border-box !important;
+}
+
+@media (max-width: 768px) {
+  html:root[data-theme] #chat-footer-wrapper {
+    padding-left: 10px !important;
+    padding-right: 10px !important;
+  }
+}
+

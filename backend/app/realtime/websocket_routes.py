@@ -244,7 +244,7 @@ def _sync_phase1_inner(db: Session, conversation: Conversation, session_id: str,
         db.commit()
 
         messages_data = []
-        last_human_msg_id = None
+        human_msg_count: int | None = None
         if not (conversation.handoff_active and not conversation.resolved):
             prev_messages = (
                 db.query(Message)
@@ -257,7 +257,7 @@ def _sync_phase1_inner(db: Session, conversation: Conversation, session_id: str,
                 for m in prev_messages
                 if m.sender != "system"
             ]
-            last_human_msg_id = max((m.id for m in prev_messages if m.sender == "human"), default=None)
+            human_msg_count = sum(1 for m in prev_messages if m.sender == "human")
 
         target_agent = conversation.assigned_agent or conversation.handled_by or settings.agent_username
         include_suggestion = True
@@ -303,7 +303,7 @@ def _sync_fetch_conversation_snapshot(session_id: str) -> dict | None:
             return None
 
         messages_data = []
-        last_human_msg_id = None
+        human_msg_count: int | None = None
         if not (conversation.handoff_active and not conversation.resolved):
             prev_messages = (
                 db.query(Message)
@@ -316,7 +316,7 @@ def _sync_fetch_conversation_snapshot(session_id: str) -> dict | None:
                 for m in prev_messages
                 if m.sender != "system"
             ]
-            last_human_msg_id = max((m.id for m in prev_messages if m.sender == "human"), default=None)
+            human_msg_count = sum(1 for m in prev_messages if m.sender == "human")
 
         target_agent = conversation.assigned_agent or conversation.handled_by or settings.agent_username
         include_suggestion = True
@@ -351,7 +351,7 @@ def _sync_fetch_conversation_snapshot(session_id: str) -> dict | None:
             "last_order_id": conversation.last_order_id,
             "turn_count": conversation.turn_count,
             "messages": messages_data,
-            "last_human_msg_id": last_human_msg_id,
+            "human_msg_count": human_msg_count,
             "include_suggestion": include_suggestion,
             "channel": getattr(conversation, "channel", "web") or "web",
             "merchant_name": merchant_name,
@@ -373,7 +373,7 @@ def _sync_phase3(
     updated_state: dict | None,
     my_generation: int,
     turn_generation_ref: dict,
-    expected_last_human_msg_id: int | None = None,
+    expected_human_msg_count: int | None = None,
 ) -> dict | None:
     with SessionLocal() as db:
         conversation = db.query(Conversation).execution_options(skip_tenant_filter=True).filter_by(session_id=session_id).first()
@@ -384,7 +384,7 @@ def _sync_phase3(
         try:
             return _sync_phase3_inner(
                 db, conversation, session_id, reply_text, updated_state, my_generation, turn_generation_ref,
-                expected_last_human_msg_id=expected_last_human_msg_id,
+                expected_human_msg_count=expected_human_msg_count,
             )
         finally:
             current_tenant.reset(token)
@@ -398,7 +398,7 @@ def _sync_phase3_inner(
     updated_state: dict | None,
     my_generation: int,
     turn_generation_ref: dict,
-    expected_last_human_msg_id: int | None = None,
+    expected_human_msg_count: int | None = None,
 ) -> dict | None:
         just_resolved = False
 
@@ -414,14 +414,13 @@ def _sync_phase3_inner(
         if turn_generation_ref["value"] != my_generation:
             return None
 
-        if expected_last_human_msg_id is not None:
-            newer_human = (
-                db.query(Message.id)
+        if expected_human_msg_count is not None:
+            current_human_count = (
+                db.query(Message)
                 .filter_by(conversation_id=conversation.id, sender="human")
-                .filter(Message.id > expected_last_human_msg_id)
-                .first()
+                .count()
             )
-            if newer_human is not None:
+            if current_human_count != expected_human_msg_count:
                 return None
 
         if updated_state:
@@ -1098,7 +1097,7 @@ async def customer_websocket(websocket: WebSocket, session_id: str, token: str |
             updated_state,
             my_generation,
             turn_generation,
-            phase1_data.get("last_human_msg_id"),
+            phase1_data.get("human_msg_count"),
         )
         collector.phase3_db_ms = (time.perf_counter() - p3_t0) * 1000.0
         if not phase3_data:

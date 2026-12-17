@@ -166,6 +166,136 @@ const conversationEmail = document.getElementById("conversation-email");
 const agentMessages = document.getElementById("agent-messages");
 const agentInput = document.getElementById("agent-message-input");
 
+function initConversationListScrollbar() {
+  if (!conversationList) return;
+  const sidebar = document.getElementById("sidebar");
+  if (!sidebar || sidebar.querySelector(".conversation-list-scrollbar")) return;
+
+  const scrollbar = document.createElement("div");
+  scrollbar.className = "conversation-list-scrollbar";
+  scrollbar.setAttribute("role", "scrollbar");
+  scrollbar.setAttribute("aria-label", "Conversation list scroll position");
+  scrollbar.setAttribute("aria-controls", "conversation-list");
+  scrollbar.setAttribute("aria-orientation", "vertical");
+  scrollbar.setAttribute("aria-valuemin", "0");
+  scrollbar.setAttribute("aria-valuemax", "100");
+  scrollbar.tabIndex = -1;
+
+  const thumb = document.createElement("span");
+  thumb.className = "conversation-list-scrollbar__thumb";
+  scrollbar.appendChild(thumb);
+  sidebar.appendChild(scrollbar);
+
+  let hideTimer = 0;
+  let isDragging = false;
+  let dragOffset = 0;
+  let thumbHeight = 0;
+
+  const update = () => {
+    const maxScroll = conversationList.scrollHeight - conversationList.clientHeight;
+    const canScroll = conversationList.clientHeight > 0 && maxScroll > 1;
+    scrollbar.classList.toggle("is-available", canScroll);
+    scrollbar.tabIndex = canScroll ? 0 : -1;
+    if (!canScroll) {
+      scrollbar.style.height = "0px";
+      scrollbar.removeAttribute("aria-valuenow");
+      scrollbar.removeAttribute("aria-valuetext");
+      return;
+    }
+
+    const sidebarRect = sidebar.getBoundingClientRect();
+    const listRect = conversationList.getBoundingClientRect();
+    const topInset = 7;
+    const bottomInset = 12;
+    const trackTop = Math.max(0, listRect.top - sidebarRect.top + topInset);
+    const trackBottom = Math.min(sidebar.clientHeight, listRect.bottom - sidebarRect.top - bottomInset);
+    const trackHeight = Math.max(0, trackBottom - trackTop);
+    thumbHeight = Math.min(trackHeight, Math.max(26, trackHeight * conversationList.clientHeight / conversationList.scrollHeight));
+    const thumbTravel = Math.max(0, trackHeight - thumbHeight);
+    const scrollRatio = Math.min(1, Math.max(0, conversationList.scrollTop / maxScroll));
+
+    scrollbar.style.top = `${trackTop}px`;
+    scrollbar.style.height = `${trackHeight}px`;
+    thumb.style.height = `${thumbHeight}px`;
+    thumb.style.transform = `translateY(${thumbTravel * scrollRatio}px)`;
+    scrollbar.setAttribute("aria-valuenow", String(Math.round(scrollRatio * 100)));
+    scrollbar.setAttribute("aria-valuetext", `${Math.round(scrollRatio * 100)}%`);
+  };
+
+  const reveal = () => {
+    update();
+    if (!scrollbar.classList.contains("is-available")) return;
+    scrollbar.classList.add("is-visible");
+    window.clearTimeout(hideTimer);
+    hideTimer = window.setTimeout(() => scrollbar.classList.remove("is-visible"), 850);
+  };
+
+  conversationList.addEventListener("scroll", reveal, { passive: true });
+
+  scrollbar.addEventListener("pointerdown", (event) => {
+    if (!scrollbar.classList.contains("is-available")) return;
+    event.preventDefault();
+    update();
+    const bounds = scrollbar.getBoundingClientRect();
+    const thumbBounds = thumb.getBoundingClientRect();
+    const onThumb = event.target === thumb;
+    dragOffset = onThumb ? event.clientY - thumbBounds.top : thumbHeight / 2;
+    if (!onThumb) {
+      const travel = Math.max(1, bounds.height - thumbHeight);
+      const nextTop = Math.min(travel, Math.max(0, event.clientY - bounds.top - dragOffset));
+      conversationList.scrollTop = (nextTop / travel) * (conversationList.scrollHeight - conversationList.clientHeight);
+    }
+    isDragging = true;
+    scrollbar.classList.add("is-dragging");
+    scrollbar.setPointerCapture(event.pointerId);
+    reveal();
+  });
+
+  scrollbar.addEventListener("pointermove", (event) => {
+    if (!isDragging) return;
+    const bounds = scrollbar.getBoundingClientRect();
+    const travel = Math.max(1, bounds.height - thumbHeight);
+    const nextTop = Math.min(travel, Math.max(0, event.clientY - bounds.top - dragOffset));
+    conversationList.scrollTop = (nextTop / travel) * (conversationList.scrollHeight - conversationList.clientHeight);
+    reveal();
+  });
+
+  const stopDragging = () => {
+    isDragging = false;
+    scrollbar.classList.remove("is-dragging");
+  };
+  scrollbar.addEventListener("pointerup", stopDragging);
+  scrollbar.addEventListener("pointercancel", stopDragging);
+  scrollbar.addEventListener("lostpointercapture", stopDragging);
+
+  scrollbar.addEventListener("keydown", (event) => {
+    const page = Math.max(48, conversationList.clientHeight * 0.85);
+    let next = null;
+    if (event.key === "ArrowDown") next = conversationList.scrollTop + 40;
+    else if (event.key === "ArrowUp") next = conversationList.scrollTop - 40;
+    else if (event.key === "PageDown") next = conversationList.scrollTop + page;
+    else if (event.key === "PageUp") next = conversationList.scrollTop - page;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = conversationList.scrollHeight;
+    if (next === null) return;
+    event.preventDefault();
+    conversationList.scrollTop = next;
+    reveal();
+  });
+
+  const contentObserver = new MutationObserver(update);
+  contentObserver.observe(conversationList, { childList: true, subtree: true, characterData: true });
+  if (typeof ResizeObserver === "function") {
+    const resizeObserver = new ResizeObserver(update);
+    resizeObserver.observe(conversationList);
+    resizeObserver.observe(sidebar);
+  }
+  window.addEventListener("resize", update, { passive: true });
+  requestAnimationFrame(update);
+}
+
+initConversationListScrollbar();
+
 // --- Agent Preferences ---
 let agentSuggestionsEnabled = true;
 
