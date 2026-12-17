@@ -8,7 +8,7 @@ langgraph==1.3.4
 langchain-core==1.9.5
 
 # LLM
-groq==0.15.0
+groq==1.7.0
 openai==2.41.0
 
 # Embeddings + vector store (Pinecone queried directly over httpx to avoid orjson CVEs)
