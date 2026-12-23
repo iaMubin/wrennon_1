@@ -8,13 +8,24 @@ and the outcome, never from private details, and only reach the page of the chat
 
 from __future__ import annotations
 
-import asyncio
+import datetime
 import inspect
 import uuid
 from typing import Any, Awaitable, Callable, Dict
 
-from app.db.session import SessionLocal
-from app.services import store_actions
+
+# These are the actions that can change a customer's order, bag, or contact data.
+WRITE_TOOLS = {
+    "add_to_bag", "cancel_order", "change_order_address", "change_order_size",
+    "add_item_to_order", "reorder", "track_purchase",
+}
+TOOL_ICONS = {
+    "get_order_status": "search", "get_my_orders": "search", "search_knowledge_base": "search",
+    "recommend_product": "search", "track_purchase": "cart", "get_my_bag": "cart",
+    "add_to_bag": "cart", "show_page": "search", "cancel_order": "minus",
+    "change_order_address": "pin", "change_order_size": "swap", "add_item_to_order": "plus",
+    "reorder": "refresh", "complete_the_look": "compare",
+}
 
 START = {
     "get_order_status": "Looking up order #{order_id}", "get_my_orders": "Checking your order history", "search_knowledge_base": "Reading our store policies",
@@ -36,7 +47,7 @@ class _Safe(dict):
 
 
 def start_label(name: str, args: Dict[str, Any]) -> str:
-    return START.get(name, name.replace("_", " ").capitalize()).format_map(_Safe({k: v for k, v in args.items() if not str(k).startswith("_")}))
+    return START.get(name, "Checking your request").format_map(_Safe({k: v for k, v in args.items() if not str(k).startswith("_")}))
 
 
 def outcome_of(result: Any) -> str:
@@ -54,10 +65,27 @@ def outcome_of(result: Any) -> str:
 DONE_TEXT = {"waiting": "Waiting for your OK", "soldout": "Sold out", "refused": "Couldn't do that"}
 
 
-def _emit(session_id: str, payload: Dict[str, Any]) -> None:
+def _clean_activity_card(card: Any):
+    """Limit customer-facing receipts to short, plain, non-sensitive values."""
+    if not isinstance(card, dict):
+        return None
+    rows = []
+    for row in (card.get("rows") or [])[:6]:
+        if isinstance(row, (list, tuple)) and len(row) == 2:
+            rows.append([str(row[0])[:30], str(row[1])[:70]])
+    title = str(card.get("title") or "")[:60]
+    if not title or not rows:
+        return None
+    return {"kind": str(card.get("kind") or "receipt")[:20], "title": title, "rows": rows}
+
+
+async def _emit(session_id: str, payload: Dict[str, Any]) -> None:
+    """Send one correlated activity event to the customer chat over its session socket."""
     try:
-        with SessionLocal() as db:
-            store_actions.queue_action(db, session_id, "activity", payload)
+        from app.realtime.connection_manager import manager
+
+        event_type = "tool_call.started" if payload.get("phase") == "started" else "tool_call.completed"
+        await manager.send_to_customer(session_id, {"type": event_type, **payload})
     except Exception:   # the live chips are decoration: they must never break a reply  # nosec B110
         pass
 
@@ -66,17 +94,20 @@ def _wrap(name: str, fn: Callable[[Dict[str, Any]], Awaitable[Any]]):
     async def wrapper(args: Dict[str, Any], *a, **kw):
         sid = (args or {}).get("_session_id") if isinstance(args, dict) else None
         cid = uuid.uuid4().hex[:8]
+        kind = "write" if name in WRITE_TOOLS else "read"
+        started_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
         if sid:
-            await asyncio.to_thread(_emit, sid, {"phase": "start", "call_id": cid, "tool": name, "label": start_label(name, args)})
+            await _emit(sid, {"phase": "started", "id": cid, "call_id": cid, "kind": kind, "icon": TOOL_ICONS.get(name, "search"), "label": start_label(name, args), "at": started_at})
         try:
             result = await fn(args, *a, **kw)
         except Exception:
             if sid:
-                await asyncio.to_thread(_emit, sid, {"phase": "done", "call_id": cid, "tool": name, "label": "Something went wrong", "outcome": "refused"})
+                await _emit(sid, {"phase": "completed", "id": cid, "call_id": cid, "kind": kind, "icon": TOOL_ICONS.get(name, "search"), "label": "Couldn't complete", "outcome": "refused", "ok": False, "at": datetime.datetime.now(datetime.timezone.utc).isoformat()})
             raise
         if sid:
             outcome = outcome_of(result)
-            await asyncio.to_thread(_emit, sid, {"phase": "done", "call_id": cid, "tool": name, "outcome": outcome, "label": DONE_TEXT.get(outcome) or DONE.get(name, "Done")})
+            card = _clean_activity_card(args.pop("_activity_card", None)) if isinstance(args, dict) else None
+            await _emit(sid, {"phase": "completed", "id": cid, "call_id": cid, "kind": kind, "icon": TOOL_ICONS.get(name, "search"), "outcome": outcome, "ok": outcome not in {"refused", "soldout"}, "label": DONE_TEXT.get(outcome) or DONE.get(name, "Request checked"), "card": card, "at": datetime.datetime.now(datetime.timezone.utc).isoformat()})
         return result
     wrapper._nb_wrapped = True
     wrapper.__name__ = getattr(fn, "__name__", name)

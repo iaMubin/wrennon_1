@@ -28,6 +28,12 @@ MAX_PENDING = 20
 EXPIRES = datetime.timedelta(minutes=10)
 
 
+def _set_activity_card(args: Dict[str, Any], kind: str, title: str, rows: list) -> None:
+    """Attach a small customer-safe receipt to the correlated tool activity event."""
+    if isinstance(args, dict):
+        args["_activity_card"] = {"kind": kind, "title": title, "rows": rows}
+
+
 def _now() -> datetime.datetime:
     return datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
 
@@ -102,6 +108,7 @@ def _add_to_bag(args: Dict[str, Any]) -> str:
         if have < qty:
             return f"Only {have} of {product.name} in size {size} are left, so {qty} cannot be added."
         queue_action(db, sid, "add_to_bag", {"product_id": product.product_id, "name": product.name, "size": size, "quantity": qty})
+        _set_activity_card(args, "basket", "Added to your bag", [["Item", product.name], ["Size", size], ["Quantity", str(qty)], ["Price", svc.money(product.price)]])
         return (f"Done: {qty} x {product.name} (size {size}, {svc.money(product.price)} each) was added to the customer's shopping bag on the website. "
                 "They still have to check out themselves; you cannot complete a purchase or take payment.")
 
@@ -186,6 +193,7 @@ def _cancel_order(args: Dict[str, Any]):
             return (f"NOT cancelled yet. First ask the customer to confirm: cancel order #{oid} ({what}; total {svc.money(order.total)})? "
                     "Only after they clearly say yes, call cancel_order again with confirmed=true."), None
         svc.cancel_order(db, oid, email=order.email)
+        _set_activity_card(args, "order", "Order cancelled", [["Order", f"#{oid}"], ["Status", "Cancelled"], ["Payment", "Voided"]])
         return (f"Order #{oid} has been cancelled: the payment is voided and the items are back in stock. "
                 "Tell the customer it is done and mention the order number."), oid
 
@@ -269,6 +277,7 @@ def _change_address(args: Dict[str, Any]):
             svc.update_order_address(db, oid, email=order.email, address=address, city=city, zip_code=zip_code)
         except svc.StoreError as e:
             return str(e), None
+        _set_activity_card(args, "address", "Delivery address updated", [["Order", f"#{oid}"], ["Delivering to", city], ["Status", str(order.status).capitalize()]])
         return f"Order #{oid} will now be delivered to {address}, {city} {zip_code}. Tell the customer it is done.", f"Order #{oid} delivery address changed to {address}, {city} {zip_code}"
 
 
@@ -310,6 +319,7 @@ def _change_size(args: Dict[str, Any]):
         except svc.StoreError as e:
             return str(e) + " Tell the customer plainly that nothing was changed.", None
         last = changed.events[-1].label
+        _set_activity_card(args, "order", "Order updated", [["Order", f"#{oid}"], ["Change", str(last)]])
         return f"Done. {last} on order #{oid}. Tell the customer it is changed.", f"Order #{oid}: {last}"
 
 
@@ -371,6 +381,7 @@ def _add_item_to_order(args: Dict[str, Any]):
             changed = svc.add_order_item(db, oid, email=order.email, product_id=product.product_id, size=size, quantity=qty)
         except svc.StoreError as e:
             return str(e) + " Tell the customer plainly that nothing was changed.", None
+        _set_activity_card(args, "order", "Order updated", [["Order", f"#{oid}"], ["Change", changed.events[-1].label], ["Total", svc.money(changed.total)]])
         return (f"Done. Added {qty} x {product.name} (size {size}) to order #{oid}; the new total is {svc.money(changed.total)}. Tell the customer it is done."), \
             f"Order #{oid}: {changed.events[-1].label}"
 
@@ -403,6 +414,8 @@ def _reorder(args: Dict[str, Any]):
         if missing:
             parts.append("Could not add: " + "; ".join(missing) + ". Offer alternatives.")
         parts.append("They still have to check out themselves; you cannot take payment.")
+        if added:
+            _set_activity_card(args, "basket", "Bag updated", [["From order", f"#{order.order_id}"], ["Items added", str(len(added))], ["Unavailable", str(len(missing))]])
         return " ".join(parts), len(added)
 
 

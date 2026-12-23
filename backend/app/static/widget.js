@@ -642,6 +642,10 @@ async function loadHistory() {
       lastDateStr = dateStr;
     }
     
+    if (msg.role === "activity") {
+      renderToolActivityFromHistory(msg.text);
+      continue;
+    }
     appendMessage(msg.role, msg.text, false, msg.timestamp, msg.name); // false = don't re-save
   }
   if (window.__wrennon_session_resolved) {
@@ -661,7 +665,7 @@ async function resyncMissedMessages() {
     // the server never stores, so count only the customer/bot turns —
     // that's the same set the server endpoint returns.
     const localVisibleCount = getLocalHistory().filter(
-      (m) => m.role !== "system"
+      (m) => m.role !== "system" && m.role !== "activity"
     ).length;
 
     if (serverHistory.length <= localVisibleCount) return; // nothing missing
@@ -762,6 +766,9 @@ function connectSocket() {
         hideTypingIndicator();
         window.__wrennon_session_resolved = true;
         showCsatPrompt();
+        return;
+      } else if ((data.type === "tool_call.started" || data.type === "tool_call.completed") && (data.call_id || data.id)) {
+        renderToolActivity({ ...data, call_id: data.call_id || data.id, phase: data.type.endsWith("started") ? "started" : "completed" });
         return;
       } else if (data.type === "new_message" || data.reply || data.message || data.content) {
         hideTypingIndicator();
@@ -1530,6 +1537,130 @@ function appendHandoffNotice(text) {
   notice.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right:6px; vertical-align:-2px; flex-shrink:0;"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg><span>${escapeHtml(text)}</span>`;
   messagesEl.appendChild(notice);
   messagesEl.scrollTop = messagesEl.scrollHeight;
+}
+
+// Tool activity shares a call_id across the start and completion packets, so
+// the customer sees the actual outcome for the same action rather than a
+// guessed status inferred from the assistant's later prose.
+const toolActivityById = new Map();
+const TOOL_ACTIVITY_ICONS = {
+  search: '<circle cx="11" cy="11" r="6"/><path d="m20 20-4.2-4.2"/>',
+  cart: '<circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M3 4h3l2.4 11h10.2L21 8H7"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
+  pin: '<path d="M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10Z"/><circle cx="12" cy="11" r="2"/>',
+  swap: '<path d="M7 8h11l-3-3.5M17 16H6l3 3.5"/>',
+  refresh: '<path d="M20 11a8 8 0 0 0-14-4M4 4v4h4M4 13a8 8 0 0 0 14 4m2 3v-4h-4"/>',
+  compare: '<path d="M8 4v16M16 4v16M4 8h8M12 16h8"/>'
+};
+function toolActivityIcon(name) {
+  const path = TOOL_ACTIVITY_ICONS[name] || TOOL_ACTIVITY_ICONS.search;
+  return `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${path}</svg>`;
+}
+function toolActivityCard(card, isStatic = false) {
+  if (!card || !card.title || !Array.isArray(card.rows) || !card.rows.length) return null;
+  const el = document.createElement("section");
+  el.className = `tool-activity-card${isStatic ? " is-static" : ""}`;
+  const title = document.createElement("div");
+  title.className = "tool-activity-card__title";
+  title.textContent = card.title;
+  el.appendChild(title);
+  card.rows.slice(0, 6).forEach((rowData) => {
+    if (!Array.isArray(rowData) || rowData.length < 2) return;
+    const row = document.createElement("div");
+    row.className = "tool-activity-card__row";
+    const label = document.createElement("span");
+    label.textContent = String(rowData[0]).slice(0, 30);
+    const value = document.createElement("strong");
+    value.textContent = String(rowData[1]).slice(0, 70);
+    row.append(label, value);
+    el.appendChild(row);
+  });
+  return el;
+}
+function renderToolActivityFromHistory(text) {
+  let saved;
+  try { saved = JSON.parse(text); } catch (e) { return; }
+  if (!saved || !saved.call_id) return;
+  renderToolActivity({ ...saved, phase: "started" });
+  const chip = toolActivityById.get(saved.call_id);
+  if (!chip) return;
+  chip.dataset.startedAt = "0"; // restored activity should not animate through the running state
+  renderToolActivity({ ...saved, phase: "completed", restored: true });
+}
+function renderToolActivity(event) {
+  let chip = toolActivityById.get(event.call_id);
+  if (event.phase === "started") {
+    if (chip) return; // tolerate duplicate delivery during reconnects
+    chip = document.createElement("div");
+    chip.className = `tool-activity kind-${event.kind === "write" ? "write" : "read"} is-running`;
+    chip.dataset.callId = event.call_id;
+    chip.dataset.startedAt = String(Date.now());
+    chip.setAttribute("role", "status");
+    chip.setAttribute("aria-live", "polite");
+    chip.innerHTML = `<span class="tool-activity__leading">${toolActivityIcon(event.icon)}</span><span class="tool-activity__main"><span class="tool-activity__kind"></span><span class="tool-activity__label"></span><span class="tool-activity__detail"></span></span><span class="tool-activity__state"><span class="tool-activity__spinner" aria-hidden="true"></span></span>`;
+    chip.querySelector(".tool-activity__kind").textContent = event.kind === "write" ? "UPDATE" : "LOOKUP";
+    const runningLabel = event.label || "Checking that for you";
+    chip.querySelector(".tool-activity__label").textContent = /[.…]$/.test(runningLabel) ? runningLabel : `${runningLabel}\u2026`;
+    messagesEl.appendChild(chip);
+    toolActivityById.set(event.call_id, chip);
+    while (toolActivityById.size > 12) {
+      const [oldestId, oldestChip] = toolActivityById.entries().next().value;
+      oldestChip.remove();
+      toolActivityById.delete(oldestId);
+    }
+    requestAnimationFrame(() => { messagesEl.scrollTop = messagesEl.scrollHeight; });
+    return;
+  }
+  if (event.phase !== "completed") return;
+  if (!chip) {
+    // A completion may arrive after a short disconnect. Render the known final
+    // result instead of leaving the customer with no explanation.
+    renderToolActivity({ ...event, phase: "started", label: event.label || "Request checked" });
+    chip = toolActivityById.get(event.call_id);
+  }
+  const elapsed = Date.now() - Number(chip.dataset.startedAt || Date.now());
+  const minDuration = event.kind === "write" ? 1120 : 800;
+  const settle = () => {
+    if (chip.dataset.finished === "true") return;
+    chip.dataset.finished = "true";
+    const outcomeClass = event.outcome === "waiting"
+      ? "is-waiting"
+      : (event.ok === false ? "is-failed" : "is-complete");
+    chip.classList.remove("is-running");
+    chip.classList.add(outcomeClass);
+    chip.querySelector(".tool-activity__label").textContent = event.label || (event.ok === false ? "Couldn't complete" : "Done");
+    const state = chip.querySelector(".tool-activity__state");
+    state.innerHTML = outcomeClass === "is-complete"
+      ? '<svg class="tool-activity__check" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
+      : `<span class="tool-activity__result-mark" aria-hidden="true">${outcomeClass === "is-waiting" ? "…" : "!"}</span>`;
+    chip.setAttribute("aria-label", `${chip.classList.contains("kind-write") ? "Update" : "Lookup"}: ${chip.querySelector(".tool-activity__label").textContent}`);
+    const detail = chip.querySelector(".tool-activity__detail");
+    if (event.detail) {
+      detail.textContent = event.detail;
+      detail.dateTime = event.at || "";
+    }
+    const card = toolActivityCard(event.card, Boolean(event.restored));
+    if (card && !chip.nextElementSibling?.classList.contains("tool-activity-card")) {
+      chip.after(card);
+    }
+    if (!event.restored) {
+      try {
+        saveToHistory("activity", JSON.stringify({
+          call_id: event.call_id,
+          kind: event.kind === "write" ? "write" : "read",
+          icon: event.icon || "search",
+          label: event.label || (event.ok === false ? "Couldn't complete" : "Done"),
+          outcome: event.outcome || "done",
+          ok: event.ok !== false,
+          card: event.card || null,
+          at: event.at || new Date().toISOString()
+        }));
+      } catch (e) { /* local history may be unavailable or full */ }
+    }
+  };
+  window.setTimeout(settle, event.restored ? 0 : Math.max(0, minDuration - elapsed));
+  requestAnimationFrame(() => { messagesEl.scrollTop = messagesEl.scrollHeight; });
 }
 
 let typingIndicatorTimeout = null;
